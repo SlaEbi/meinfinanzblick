@@ -28,7 +28,7 @@ Auch den Beschreibungstext lesen, dort stehen oft Ist-Miete, Stellplatzmiete ode
 | `bundesland`, `grunderwerbsteuer_pct` | Ort/PLZ, Brotkrumen („Wohnung kaufen Baden-Württemberg“) | Satz aus der Tabelle unten |
 | `makler_pct` | Provision für Käufer | provisionsfrei → 0 |
 | `afa_modus`, `afa_satz_pct` | Baujahr | vor 1925: 2,5 %; 1925–2022: 2 %; ab 2023 fertiggestellt: 3 %; Neubau mit Baubeginn 10/2023–9/2029: `degressiv` |
-| `kaltmiete_monat` | Ist-Miete bzw. „Mieteinnahmen“, sonst Text | **Leerstehend und keine Miete angegeben → beim Nutzer nachfragen, nicht schätzen** |
+| `kaltmiete_monat` | Ist-Miete bzw. „Mieteinnahmen“, sonst Text | **Keine Miete angegeben (leerstehend oder vermietet ohne Betrag) → kalkulatorisch 12,50 €/m² × Wohnfläche ansetzen (Vorgabe des Nutzers für normale Wohnungen) und im Bericht als Annahme kennzeichnen** |
 | `verwaltung_monat` | nicht umlagefähiges Hausgeld ohne Rücklage | |
 | `instandhaltung_monat` | Instandhaltungsrücklage im Hausgeld | |
 | `renovierung` | nur wenn das Inserat einen konkreten Sanierungsbedarf beziffert | |
@@ -42,7 +42,7 @@ Jede Annahme im Bericht als Annahme kennzeichnen.
 - **Hausgeld fehlt:** Verwaltung 30 €/Monat (bei 2–3 Einheiten eher 25 €), Instandhaltung 1 €/m² Wohnfläche im Monat (Baujahr vor 1990: 1,30 €/m²).
 - **Nur Hausgeld gesamt angegeben:** etwa ein Drittel ist nicht umlagefähig; die ausgewiesene Rücklage zählt zur Instandhaltung, der Rest zur Verwaltung.
 - `notar_grundbuch_pct` 2,0 · `grundstuecksanteil_pct` 25 (Großstadt-Innenlage 35) · `mietausfall_pct` 2 · `mietsteigerung_pct` 1,5 · `kostensteigerung_pct` 2 · `wertsteigerung_pct` 1,5 · `betrachtung_jahre` 10 (Verkauf direkt nach Ablauf der Spekulationsfrist, also steuerfrei)
-- **Finanzierung:** `eigenkapital` = Kaufnebenkosten exakt, auf volle Euro aufgerundet: `kaufpreis × (grunderwerbsteuer_pct + notar_grundbuch_pct + makler_pct) / 100`. Der Kaufpreis wird also voll finanziert, die Renovierung auch · `zinssatz_pct` 3,5 · `tilgung_pct` 2 · `zinsbindung_jahre` 10 · `anschlusszins_pct` 4 · `sondertilgung_jahr` 0
+- **Finanzierung:** `eigenkapital` = Kaufnebenkosten exakt, auf volle Euro aufgerundet: `kaufpreis × (grunderwerbsteuer_pct + notar_grundbuch_pct + makler_pct) / 100`. Der Kaufpreis wird also voll finanziert, die Renovierung auch · `zinssatz_pct` 5 (Vollfinanzierung; Marktniveau 10/2026: Bestzins ca. 4,2 % bei 60 % Beleihung, ca. 4,6 % bei 90 %) · `tilgung_pct` 2 · `zinsbindung_jahre` 10 · `anschlusszins_pct` 5 (gleich bleibendes Zinsniveau) · `sondertilgung_jahr` 0
 - **Steuer:** `zve` 140000 · `splitting` true · `kirchensteuer_pct` 0 (Vorgabe des Nutzers)
 
 Nennt der Nutzer im Aufruf oder im Gespräch eigene Werte (Eigenkapital, Zins, Einkommen …), gehen diese vor.

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>MeinFinanzblick</title>
   <link rel="stylesheet" href="/css/tokens.css?v=10">
-  <link rel="stylesheet" href="/css/app.css?v=53">
+  <link rel="stylesheet" href="/css/app.css?v=54">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
 </head>
 <body>
@@ -926,7 +926,7 @@
             <div class="form-row">
               <div class="form-group">
                 <label class="form-label" for="im-wohnflaeche">Wohnfläche (m²)</label>
-                <input id="im-wohnflaeche" class="form-input" type="number" step="1" min="0" value="75" oninput="imRecalc()">
+                <input id="im-wohnflaeche" class="form-input" type="number" step="1" min="0" value="75" oninput="imMieteQmSync(); imRecalc()">
               </div>
               <div class="form-group">
                 <label class="form-label" for="im-grundstuecksanteil_pct">Bodenanteil (%)</label>
@@ -967,7 +967,7 @@
             <div class="form-row">
               <div class="form-group">
                 <label class="form-label" for="im-zinssatz_pct">Sollzins (%)</label>
-                <input id="im-zinssatz_pct" class="form-input" type="number" step="0.05" min="0" value="3.5" oninput="imRecalc()">
+                <input id="im-zinssatz_pct" class="form-input" type="number" step="0.05" min="0" value="5" oninput="imRecalc()">
               </div>
               <div class="form-group">
                 <label class="form-label" for="im-tilgung_pct">Anfangstilgung (%)</label>
@@ -981,7 +981,7 @@
               </div>
               <div class="form-group">
                 <label class="form-label" for="im-anschlusszins_pct">Anschlusszins (%)</label>
-                <input id="im-anschlusszins_pct" class="form-input" type="number" step="0.1" min="0" value="4" oninput="imRecalc()">
+                <input id="im-anschlusszins_pct" class="form-input" type="number" step="0.1" min="0" value="5" oninput="imRecalc()">
               </div>
             </div>
             <div class="form-group">
@@ -997,9 +997,16 @@
 
           <details class="im-gruppe" open>
             <summary>Miete &amp; laufende Kosten</summary>
-            <div class="form-group">
-              <label class="form-label" for="im-kaltmiete_monat">Kaltmiete (€/Monat)</label>
-              <input id="im-kaltmiete_monat" class="form-input" type="number" step="25" min="0" value="1000" oninput="imRecalc()">
+            <div class="form-row">
+              <div class="form-group">
+                <label class="form-label" for="im-kaltmiete_monat">Kaltmiete (€/Monat)</label>
+                <input id="im-kaltmiete_monat" class="form-input" type="number" step="25" min="0" value="1000" oninput="imMieteQmSync(); imRecalc()">
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="im-kaltmiete_qm">Kaltmiete (€/m²)</label>
+                <input id="im-kaltmiete_qm" class="form-input" type="number" step="0.25" min="0" value="13.33" oninput="imMieteMonatAusQm(); imRecalc()">
+                <span class="form-hint">Rechnet mit der Wohnfläche in den Monatswert um</span>
+              </div>
             </div>
             <div class="form-row">
               <div class="form-group">
@@ -1070,6 +1077,8 @@
             <div class="rechner-kpi-row">
               <div><span class="label">AfA im 1. Jahr</span><span class="value is-empty" id="im-out-afa">—</span></div>
               <div><span class="label">Grenzsteuersatz</span><span class="value is-empty" id="im-out-grenzsteuer">—</span></div>
+              <div><span class="label" id="im-out-steuer-j1-label">Steuervorteil 1. Jahr</span><span class="value is-empty" id="im-out-steuer-j1">—</span></div>
+              <div><span class="label" id="im-out-steuer-gesamt-label">Steuervorteil gesamt</span><span class="value is-empty" id="im-out-steuer-gesamt">—</span></div>
             </div>
             </div>
           </details>
@@ -1328,7 +1337,7 @@
 <!-- ── Toasts ── -->
 <div id="toast-container" class="toast-container"></div>
 
-<script type="module" src="/js/app.js?v=127"></script>
+<script type="module" src="/js/app.js?v=129"></script>
 
 
 </body>

@@ -67,10 +67,10 @@ class ImmobilieEingaben:
     wohnflaeche: float = 0.0
     # Finanzierung
     eigenkapital: float = 0.0
-    zinssatz_pct: float = 3.5
+    zinssatz_pct: float = 5.0
     tilgung_pct: float = 2.0               # anfängliche Tilgung p. a.
     zinsbindung_jahre: int = 10
-    anschlusszins_pct: float = 4.0         # nach Zinsbindung; Rate bleibt gleich
+    anschlusszins_pct: float = 5.0         # nach Zinsbindung; Rate bleibt gleich
     sondertilgung_jahr: float = 0.0
     # Vermietung
     kaltmiete_monat: float = 0.0

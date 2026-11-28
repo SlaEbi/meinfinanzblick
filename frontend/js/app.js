@@ -2261,6 +2261,7 @@ function imLesenEingaben() {
 
 function imEingabenSetzen(e) {
   IM_ZAHLENFELDER.forEach(key => { if (e[key] != null) imFeld(key).value = e[key]; });
+  imMieteQmSync();
   imFeld('splitting').value = e.splitting ? '1' : '0';
   if (e.bundesland) imFeld('bundesland').value = e.bundesland;
   const satz = String(e.afa_satz_pct ?? 2);
@@ -2276,6 +2277,20 @@ function imAfaSichtbarkeit() {
   document.getElementById('im-afa-individuell-group').hidden =
     document.getElementById('im-afa').value !== 'individuell';
 }
+
+// Kaltmiete €/m² ist nur eine Eingabehilfe: gespeichert und gerechnet wird
+// der Monatswert (kaltmiete_monat); der m²-Wert wird daraus abgeleitet.
+window.imMieteQmSync = function() {
+  const flaeche = parseFloat(imFeld('wohnflaeche').value) || 0;
+  const monat = parseFloat(imFeld('kaltmiete_monat').value) || 0;
+  imFeld('kaltmiete_qm').value = flaeche > 0 ? Math.round(monat / flaeche * 100) / 100 : '';
+};
+
+window.imMieteMonatAusQm = function() {
+  const flaeche = parseFloat(imFeld('wohnflaeche').value) || 0;
+  const qm = parseFloat(imFeld('kaltmiete_qm').value) || 0;
+  imFeld('kaltmiete_monat').value = Math.round(qm * flaeche * 100) / 100;
+};
 
 window.imAfaChanged = function() {
   imAfaSichtbarkeit();
@@ -2346,6 +2361,13 @@ async function imLadeUndRender() {
   setKpi('im-out-rate', r.rate_monatlich > 0, fmt.eur(r.rate_monatlich));
   setKpi('im-out-afa', r.jahre[0].afa > 0, fmt.eur(r.jahre[0].afa));
   setKpi('im-out-grenzsteuer', true, imPct(r.grenzsteuersatz));
+  // Steuervorteil = Erstattung, weil Zinsen, AfA und Kosten die Miete
+  // übersteigen (Verlust aus V+V senkt die Einkommensteuer). Dreht das
+  // Ergebnis ins Plus, wird daraus eine Mehrsteuer.
+  imSteuerKpi('im-out-steuer-j1', r.jahre[0].steuereffekt, '1. Jahr',
+    (v) => `${fmt.eurKurz(v)} (${fmt.eurKurz(v / 12)}/Mon.)`);
+  imSteuerKpi('im-out-steuer-gesamt', r.jahre.reduce((sum, j) => sum + j.steuereffekt, 0),
+    `${n} ${n === 1 ? 'Jahr' : 'Jahre'}`, (v) => fmt.eurKurz(v));
 
   // Kennzahlen
   const cfCard = document.getElementById('im-card-cashflow');
@@ -2373,6 +2395,13 @@ async function imLadeUndRender() {
   renderImCashflowChart(r.jahre);
   renderImVermoegenChart(r.jahre, e.kaufpreis, r.darlehen);
   imTabelleRendern(container, r.jahre);
+}
+
+function imSteuerKpi(id, betrag, zeitraum, format) {
+  const vorteil = betrag >= 0;
+  document.getElementById(`${id}-label`).textContent = `${vorteil ? 'Steuervorteil' : 'Mehrsteuer'} ${zeitraum}`;
+  setKpi(id, Math.abs(betrag) >= 0.5, format(Math.abs(betrag)));
+  document.getElementById(id).classList.toggle('im-neg', !vorteil);
 }
 
 function imWarnungenRendern(warnungen) {
@@ -2425,6 +2454,7 @@ function imPrintSummaryAktualisieren(e, r) {
     ['Kosten / Monat', fmt.eur(e.verwaltung_monat + e.instandhaltung_monat)],
     ['AfA', afaText],
     ['Grenzsteuersatz', imPct(r.grenzsteuersatz)],
+    [r.jahre[0].steuereffekt >= 0 ? 'Steuervorteil 1. Jahr' : 'Mehrsteuer 1. Jahr', fmt.eurKurz(Math.abs(r.jahre[0].steuereffekt))],
     ['Haltedauer', `${e.betrachtung_jahre} Jahre`],
   ];
   let html = '<div class="dr-print-fakten">' + felder.map(([label, wert]) => `
@@ -2583,6 +2613,7 @@ function renderRechnerImmobilie() {
   }
   syncRangeFill(document.getElementById('im-betrachtung-slider'));
   imAfaSichtbarkeit();
+  imMieteQmSync();
   imRecalc(true);
   imSzenarioListeRendern();
 }

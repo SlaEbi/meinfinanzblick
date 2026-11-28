@@ -1068,6 +1068,7 @@ input[type="number"]::-webkit-outer-spin-button {
 .stat-grid.im-kpis { grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); }
 
 .im-neg { color: #F87171; }
+.rechner-kpi-row .value.im-neg { color: #F87171; }
 .im-pos { color: #4ADE80; }
 
 .im-szenario-speichern {
