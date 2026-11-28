@@ -3716,6 +3716,11 @@ function spPctColor(pct, min, max) {
   return '#D97706';
 }
 
+// Guilt-Free: green whenever the remaining budget is positive
+function spGfsColor(gfs, pct) {
+  return gfs > 0 ? '#4ADE80' : spPctColor(pct, 0.20, 0.35);
+}
+
 async function renderSpendinPlan() {
   const el = document.getElementById('sp-content');
   if (!el) return;
@@ -3863,6 +3868,10 @@ async function renderSpendinPlan() {
           ${renderAutoPositionen()}
           ${renderManuelleFixkosten()}
         </div>
+        <button class="sp-add-btn" onclick="spAddPos('fixkosten')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13"><path d="M12 5v14M5 12h14"/></svg>
+          Position hinzufügen
+        </button>
         <div class="sp-sonstiges-row">
           <svg class="sp-sonstiges-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" width="16" height="16"><path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/></svg>
           <span class="sp-sonstiges-label">Sonstiges-Puffer <input id="sp-puffer-input"
@@ -3874,10 +3883,6 @@ async function renderSpendinPlan() {
             onkeydown="if(event.key==='Enter')this.blur()"> % auf Fixkosten</span>
           <span id="sp-sonstiges-val" class="sp-sonstiges-val mono">${fmt.eur(sonstT)}</span>
         </div>
-        <button class="sp-add-btn" onclick="spAddPos('fixkosten')">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="13" height="13"><path d="M12 5v14M5 12h14"/></svg>
-          Position hinzufügen
-        </button>
         <div class="sp-total-row">
           <span class="sp-total-label">Gesamt Fixkosten</span>
           <span class="sp-total-value" id="sp-fix-total">${fmt.eur(fixT)}</span>
@@ -3958,14 +3963,14 @@ async function renderSpendinPlan() {
           <div class="sp-card-title">Guilt-Free Spending</div>
           <div class="sp-card-target">${IWT.gfs.label}</div>
           <div class="sp-card-pct" id="sp-gfs-pct"
-            style="color:${spPctColor(pctGFS,0.20,0.35)}">${fmtPct(pctGFS)}</div>
+            style="color:${spGfsColor(gfs,pctGFS)}">${fmtPct(pctGFS)}</div>
         </div>
         <div class="sp-gfs-card">
           <div class="sp-alloc-label" style="text-align:center">
             <div class="al-name">Verbleibendes Budget</div>
           </div>
           <div class="sp-gfs-amount" id="sp-gfs-amount"
-            style="color:${spPctColor(pctGFS,0.20,0.35)}">${fmt.eur(gfs)}</div>
+            style="color:${spGfsColor(gfs,pctGFS)}">${fmt.eur(gfs)}</div>
           <div class="sp-gfs-hint">
             Ausgeben ohne schlechtes Gewissen — Essen gehen, Ausflüge, Hobbies.
           </div>
@@ -3978,23 +3983,23 @@ async function renderSpendinPlan() {
     <!-- Jahres-Übersicht -->
     <div class="sp-summary-footer">
       <div>
-        <strong class="mono">${fmt.eur(fixT * 12)} / Jahr</strong>
+        <strong class="mono sum-fix">${fmt.eur(fixT * 12)} / Jahr</strong>
         Fixkosten
       </div>
       <div>
-        <strong class="mono">${fmt.eur(invT * 12)} / Jahr</strong>
+        <strong class="mono sum-inv">${fmt.eur(invT * 12)} / Jahr</strong>
         Investments
       </div>
       <div>
-        <strong class="mono">${fmt.eur(sparT * 12)} / Jahr</strong>
+        <strong class="mono sum-spar">${fmt.eur(sparT * 12)} / Jahr</strong>
         Spar-Ziele
       </div>
       <div>
-        <strong class="mono">${fmt.eur(gfs * 12)} / Jahr</strong>
+        <strong class="mono sum-gfs">${fmt.eur(gfs * 12)} / Jahr</strong>
         Guilt-Free
       </div>
       <div style="margin-left:auto">
-        <strong class="mono">${fmt.eur(netto * 12)} / Jahr</strong>
+        <strong class="mono sum-income">${fmt.eur(netto * 12)} / Jahr</strong>
         Nettoeinkommen
       </div>
     </div>
@@ -4052,6 +4057,8 @@ function spRecalc() {
   pc(document.getElementById('sp-inv-pct'),  pctInv,  0.10, 0.10);
   pc(document.getElementById('sp-spar-pct'), pctSpar, 0.05, 0.10);
   pc(document.getElementById('sp-gfs-pct'),  pctGFS,  0.20, 0.35);
+  const gfsPctEl = document.getElementById('sp-gfs-pct');
+  if (gfsPctEl) gfsPctEl.style.color = spGfsColor(gfs, pctGFS);
 
   const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
   set('sp-fix-total',     fmt.eur(fixT));
@@ -4061,7 +4068,7 @@ function spRecalc() {
   set('sp-sonstiges-val', fmt.eur(sonstT));
 
   const gfsEl = document.getElementById('sp-gfs-amount');
-  if (gfsEl) gfsEl.style.color = spPctColor(pctGFS, 0.20, 0.35);
+  if (gfsEl) gfsEl.style.color = spGfsColor(gfs, pctGFS);
 
   // Alloc-Segmente
   const segs = document.getElementById('sp-alloc-segs');
