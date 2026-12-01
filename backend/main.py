@@ -59,6 +59,7 @@ def _migrate():
         ("steuer_prognosen", "gewinn_gewerbebetrieb_ehefrau", "NUMERIC DEFAULT 0"),
         ("darlehens_szenarien", "tilgungsfreie_monate", "INTEGER DEFAULT 0"),
         ("darlehens_szenarien", "erste_rate_datum", "DATE"),
+        ("hausverbrauch", "strom_eauto_kwh", "NUMERIC"),
     ]
     with engine.connect() as conn:
         for table, col, typ in migrations:

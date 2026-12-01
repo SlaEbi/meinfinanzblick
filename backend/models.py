@@ -475,6 +475,7 @@ class Hausverbrauch(Base):
     waerme_kwh = Column(Numeric)
     strom_gesamt_kwh = Column(Numeric)
     strom_geschaeftlich_kwh = Column(Numeric)
+    strom_eauto_kwh = Column(Numeric)  # Anteil Wallbox/E-Auto am Gesamtstrom
     wasser_m3 = Column(Numeric)
     notiz = Column(String)
     aktualisiert_am = Column(DateTime, default=lambda: datetime.now(timezone.utc))

@@ -1,5 +1,5 @@
 import { api } from './api.js?v=19';
-import { DEMO } from './demo.js?v=4';
+import { DEMO } from './demo.js?v=5';
 
 // ── Formatierung ────────────────────────────────────────────────────────────
 
@@ -5845,10 +5845,14 @@ const hvZahl = (v) => (v === null || v === undefined || v === '')
   ? '—'
   : new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 }).format(v);
 
-// Geschäftlicher Anteil ist optional (seit 2025 kein geschäftlicher Strom mehr):
-// ohne Anteil zählt der gesamte Strom als privat
+// Strom aufgeteilt in Haushalt, E-Auto und (optional, bis 2024) geschäftlich.
+// Was nicht als E-Auto oder geschäftlich erfasst ist, zählt zum Haushalt.
 const hvPrivat = (e) => e.strom_gesamt_kwh == null ? null
-  : e.strom_gesamt_kwh - (e.strom_geschaeftlich_kwh ?? 0);
+  : e.strom_gesamt_kwh - (e.strom_geschaeftlich_kwh ?? 0) - (e.strom_eauto_kwh ?? 0);
+
+// Anteil eines Teilwerts am Gesamtstrom in Prozent, z. B. „36 %“
+const hvAnteil = (teil, e) => (teil == null || !e.strom_gesamt_kwh) ? ''
+  : `${new Intl.NumberFormat('de-DE', { maximumFractionDigits: 0 }).format(teil / e.strom_gesamt_kwh * 100)} %`;
 
 // Veränderung gegenüber dem letzten Jahr davor, das für dieses Feld einen Wert hat
 function hvVorjahr(liste, idx, feld) {
@@ -5866,7 +5870,7 @@ function hvDeltaHtml(akt, vor) {
   return `<span class="hv-delta ${cls}">${sign}${new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 }).format(Math.abs(pct))} %</span>`;
 }
 
-function hvKennzahl(liste, feld, label, einheit) {
+function hvKennzahl(liste, feld, label, einheit, zusatz = null) {
   const mitWert = liste.filter(e => e[feld] != null);
   if (!mitWert.length) {
     return `<div class="stat-card"><div class="label">${label}</div><div class="value">—</div></div>`;
@@ -5880,6 +5884,7 @@ function hvKennzahl(liste, feld, label, einheit) {
       <div class="value">${hvZahl(letzt[feld])} <span class="hv-einheit">${einheit}</span></div>
       <div class="hint mono">
         ${vor ? `${hvDeltaHtml(letzt[feld], vor[feld])} ggü. ${vor.jahr}` : ''}
+        ${zusatz ? `<span class="hv-schnitt">${zusatz(letzt)}</span>` : ''}
         <span class="hv-schnitt">Ø ${mitWert.length} Jahre: ${hvZahl(Math.round(schnitt))} ${einheit}</span>
       </div>
     </div>`;
@@ -5892,13 +5897,16 @@ function renderHausverbrauch() {
   document.getElementById('hv-kpis').innerHTML =
     hvKennzahl(liste, 'waerme_kwh', 'Wärme', 'kWh') +
     hvKennzahl(liste, 'strom_gesamt_kwh', 'Strom gesamt', 'kWh') +
+    (liste.some(e => e.strom_eauto_kwh != null)
+      ? hvKennzahl(liste, 'strom_eauto_kwh', 'Strom E-Auto', 'kWh',
+          (e) => `${hvAnteil(e.strom_eauto_kwh, e)} vom Strom`) : '') +
     (letztesStromjahr?.strom_geschaeftlich_kwh != null
       ? hvKennzahl(liste, 'strom_geschaeftlich_kwh', 'Strom geschäftlich', 'kWh') : '') +
     hvKennzahl(liste, 'wasser_m3', 'Wasser', 'm³');
 
   const tbody = document.getElementById('hausverbrauch-tbody');
   if (!liste.length) {
-    tbody.innerHTML = '<tr><td colspan="8" class="text-muted" style="text-align:center;padding:2rem">Noch keine Jahre erfasst</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="9" class="text-muted" style="text-align:center;padding:2rem">Noch keine Jahre erfasst</td></tr>';
   } else {
     const zelle = (idx, feld) => {
       const e = liste[idx];
@@ -5910,6 +5918,7 @@ function renderHausverbrauch() {
         <td class="mono"><strong>${e.jahr}</strong></td>
         ${zelle(idx, 'waerme_kwh')}
         ${zelle(idx, 'strom_gesamt_kwh')}
+        ${zelle(idx, 'strom_eauto_kwh')}
         ${zelle(idx, 'strom_geschaeftlich_kwh')}
         <td class="right mono">${hvZahl(hvPrivat(e))}</td>
         ${zelle(idx, 'wasser_m3')}
@@ -5932,7 +5941,7 @@ function renderHausverbrauchChart(liste) {
   const art = HV_ARTEN[hvArt];
   document.getElementById('hv-chart-title').textContent = art.titel;
   document.getElementById('hv-chart-subtitle').textContent =
-    hvArt === 'strom' ? 'kWh · geschäftlicher Anteil gestapelt, sofern erfasst · gestrichelt: Durchschnitt gesamt'
+    hvArt === 'strom' ? 'kWh · Haushalt, E-Auto und Geschäft gestapelt · gestrichelt: Durchschnitt gesamt'
                       : `${art.einheit} · gestrichelt: Durchschnitt`;
   document.querySelectorAll('.hv-switch-btn').forEach(b => {
     const an = b.dataset.hvArt === hvArt;
@@ -5954,12 +5963,19 @@ function renderHausverbrauchChart(liste) {
 
   const datasets = [];
   if (hvArt === 'strom') {
-    // Jahre ohne geschäftlichen Anteil zählen komplett als privat
+    // Nicht zugeordneter Strom zählt zum Haushalt
     datasets.push({
-      label: 'Privat',
+      label: 'Haushalt',
       data: liste.map(hvPrivat),
       backgroundColor: '#4DA8E0', stack: 's', borderRadius: 2,
     });
+    if (liste.some(e => e.strom_eauto_kwh != null)) {
+      datasets.push({
+        label: 'E-Auto',
+        data: liste.map(e => e.strom_eauto_kwh),
+        backgroundColor: '#4ADE80', stack: 's', borderRadius: 2,
+      });
+    }
     if (liste.some(e => e.strom_geschaeftlich_kwh != null)) {
       datasets.push({
         label: 'Geschäftlich',
@@ -6000,7 +6016,14 @@ function renderHausverbrauchChart(liste) {
         tooltip: {
           bodyFont: mono,
           filter: (it) => it.raw != null,
-          callbacks: { label: (ctx) => ` ${ctx.dataset.label}: ${hvZahl(ctx.raw)} ${art.einheit}` },
+          callbacks: {
+            label: (ctx) => {
+              const basis = ` ${ctx.dataset.label}: ${hvZahl(ctx.raw)} ${art.einheit}`;
+              const anteil = hvArt === 'strom' && ctx.dataset.type !== 'line'
+                ? hvAnteil(ctx.raw, liste[ctx.dataIndex]) : '';
+              return anteil ? `${basis} (${anteil})` : basis;
+            },
+          },
         },
       },
       scales: {
@@ -6052,6 +6075,10 @@ window.openHausverbrauchForm = function(id = null) {
       <input id="f-hv-strom" class="form-input mono" type="number" min="0" step="any" value="${wert(e?.strom_gesamt_kwh)}">
     </div>
     <div class="form-group">
+      <label class="form-label">davon E-Auto (kWh)</label>
+      <input id="f-hv-strom-eauto" class="form-input mono" type="number" min="0" step="any" value="${wert(e?.strom_eauto_kwh)}" placeholder="z. B. Wallbox-Zähler">
+    </div>
+    <div class="form-group">
       <label style="display:flex;align-items:center;gap:0.5rem;cursor:pointer">
         <input id="f-hv-gesch-an" type="checkbox" ${mitGesch ? 'checked' : ''}
           onchange="document.getElementById('f-hv-gesch-row').style.display=this.checked?'block':'none'">
@@ -6080,14 +6107,15 @@ async function submitHausverbrauchForm() {
     jahr:                    num('f-hv-jahr'),
     waerme_kwh:              num('f-hv-waerme'),
     strom_gesamt_kwh:        num('f-hv-strom'),
+    strom_eauto_kwh:         num('f-hv-strom-eauto'),
     strom_geschaeftlich_kwh: document.getElementById('f-hv-gesch-an').checked ? num('f-hv-strom-gesch') : null,
     wasser_m3:               num('f-hv-wasser'),
     notiz:                   document.getElementById('f-hv-notiz').value.trim() || null,
   };
   if (!data.jahr) return toast('Bitte das Jahr angeben.');
-  if (data.strom_gesamt_kwh != null && data.strom_geschaeftlich_kwh != null
-      && data.strom_geschaeftlich_kwh > data.strom_gesamt_kwh) {
-    return toast('Geschäftlicher Strom kann nicht größer sein als der Gesamtverbrauch.');
+  if (data.strom_gesamt_kwh != null
+      && (data.strom_geschaeftlich_kwh ?? 0) + (data.strom_eauto_kwh ?? 0) > data.strom_gesamt_kwh) {
+    return toast('E-Auto und geschäftlicher Strom zusammen können nicht größer sein als der Gesamtverbrauch.');
   }
   try {
     if (state.editingId) {
