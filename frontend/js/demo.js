@@ -7,6 +7,7 @@ export const DEMO = {
     { id: 2, jahr: 2022, waerme_kwh: 16900, strom_gesamt_kwh: 4050, strom_geschaeftlich_kwh: 850,  wasser_m3: 101, notiz: null },
     { id: 3, jahr: 2023, waerme_kwh: 15200, strom_gesamt_kwh: 3900, strom_geschaeftlich_kwh: 800,  wasser_m3: 94,  notiz: 'Thermostate getauscht' },
     { id: 4, jahr: 2024, waerme_kwh: 15800, strom_gesamt_kwh: 3980, strom_geschaeftlich_kwh: 820,  wasser_m3: 99,  notiz: null },
+    { id: 5, jahr: 2025, waerme_kwh: 15100, strom_gesamt_kwh: 3150, strom_geschaeftlich_kwh: null, wasser_m3: 97,  notiz: 'kein geschäftlicher Strom mehr' },
   ],
 
   konten: [

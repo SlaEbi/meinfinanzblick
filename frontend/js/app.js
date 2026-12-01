@@ -1,5 +1,5 @@
 import { api } from './api.js?v=19';
-import { DEMO } from './demo.js?v=3';
+import { DEMO } from './demo.js?v=4';
 
 // ── Formatierung ────────────────────────────────────────────────────────────
 
@@ -5845,8 +5845,10 @@ const hvZahl = (v) => (v === null || v === undefined || v === '')
   ? '—'
   : new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 }).format(v);
 
-const hvPrivat = (e) => (e.strom_gesamt_kwh != null && e.strom_geschaeftlich_kwh != null)
-  ? e.strom_gesamt_kwh - e.strom_geschaeftlich_kwh : null;
+// Geschäftlicher Anteil ist optional (seit 2025 kein geschäftlicher Strom mehr):
+// ohne Anteil zählt der gesamte Strom als privat
+const hvPrivat = (e) => e.strom_gesamt_kwh == null ? null
+  : e.strom_gesamt_kwh - (e.strom_geschaeftlich_kwh ?? 0);
 
 // Veränderung gegenüber dem letzten Jahr davor, das für dieses Feld einen Wert hat
 function hvVorjahr(liste, idx, feld) {
@@ -5886,10 +5888,12 @@ function hvKennzahl(liste, feld, label, einheit) {
 function renderHausverbrauch() {
   const liste = [...(state.hausverbrauch ?? [])].sort((a, b) => a.jahr - b.jahr);
 
+  const letztesStromjahr = liste.filter(e => e.strom_gesamt_kwh != null).pop();
   document.getElementById('hv-kpis').innerHTML =
     hvKennzahl(liste, 'waerme_kwh', 'Wärme', 'kWh') +
     hvKennzahl(liste, 'strom_gesamt_kwh', 'Strom gesamt', 'kWh') +
-    hvKennzahl(liste, 'strom_geschaeftlich_kwh', 'Strom geschäftlich', 'kWh') +
+    (letztesStromjahr?.strom_geschaeftlich_kwh != null
+      ? hvKennzahl(liste, 'strom_geschaeftlich_kwh', 'Strom geschäftlich', 'kWh') : '') +
     hvKennzahl(liste, 'wasser_m3', 'Wasser', 'm³');
 
   const tbody = document.getElementById('hausverbrauch-tbody');
@@ -5928,7 +5932,7 @@ function renderHausverbrauchChart(liste) {
   const art = HV_ARTEN[hvArt];
   document.getElementById('hv-chart-title').textContent = art.titel;
   document.getElementById('hv-chart-subtitle').textContent =
-    hvArt === 'strom' ? 'kWh · privat und geschäftlich gestapelt · gestrichelt: Durchschnitt gesamt'
+    hvArt === 'strom' ? 'kWh · geschäftlicher Anteil gestapelt, sofern erfasst · gestrichelt: Durchschnitt gesamt'
                       : `${art.einheit} · gestrichelt: Durchschnitt`;
   document.querySelectorAll('.hv-switch-btn').forEach(b => {
     const an = b.dataset.hvArt === hvArt;
@@ -5950,20 +5954,19 @@ function renderHausverbrauchChart(liste) {
 
   const datasets = [];
   if (hvArt === 'strom') {
-    // Jahre ohne Aufteilung zählen komplett als „gesamt“ (nicht aufgeteilt)
+    // Jahre ohne geschäftlichen Anteil zählen komplett als privat
     datasets.push({
       label: 'Privat',
-      data: liste.map(e => e.strom_geschaeftlich_kwh != null ? hvPrivat(e) : null),
+      data: liste.map(hvPrivat),
       backgroundColor: '#4DA8E0', stack: 's', borderRadius: 2,
-    }, {
-      label: 'Geschäftlich',
-      data: liste.map(e => e.strom_geschaeftlich_kwh),
-      backgroundColor: '#F0A030', stack: 's', borderRadius: 2,
-    }, {
-      label: 'Gesamt (nicht aufgeteilt)',
-      data: liste.map(e => e.strom_geschaeftlich_kwh == null ? e.strom_gesamt_kwh : null),
-      backgroundColor: theme.grey, stack: 's', borderRadius: 2,
     });
+    if (liste.some(e => e.strom_geschaeftlich_kwh != null)) {
+      datasets.push({
+        label: 'Geschäftlich',
+        data: liste.map(e => e.strom_geschaeftlich_kwh),
+        backgroundColor: '#F0A030', stack: 's', borderRadius: 2,
+      });
+    }
   } else {
     datasets.push({
       label: hvArt === 'waerme' ? 'Wärme' : 'Wasser',
@@ -6027,6 +6030,7 @@ window.openHausverbrauchForm = function(id = null) {
   const jahre = state.hausverbrauch.map(x => x.jahr);
   const vorschlag = e?.jahr ?? (jahre.length ? Math.max(...jahre) + 1 : new Date().getFullYear() - 1);
   const wert = (v) => v ?? '';
+  const mitGesch = e?.strom_geschaeftlich_kwh != null;
   document.getElementById('modal-title').textContent = id ? `Verbrauch ${e.jahr} bearbeiten` : 'Jahresverbrauch erfassen';
   document.getElementById('modal-body').innerHTML = `
     <div class="form-group">
@@ -6043,15 +6047,20 @@ window.openHausverbrauchForm = function(id = null) {
         <input id="f-hv-wasser" class="form-input mono" type="number" min="0" step="any" value="${wert(e?.wasser_m3)}">
       </div>
     </div>
-    <div class="form-row">
-      <div class="form-group">
-        <label class="form-label">Strom gesamt (kWh)</label>
-        <input id="f-hv-strom" class="form-input mono" type="number" min="0" step="any" value="${wert(e?.strom_gesamt_kwh)}">
-      </div>
-      <div class="form-group">
-        <label class="form-label">davon geschäftlich (kWh)</label>
-        <input id="f-hv-strom-gesch" class="form-input mono" type="number" min="0" step="any" value="${wert(e?.strom_geschaeftlich_kwh)}">
-      </div>
+    <div class="form-group">
+      <label class="form-label">Strom (kWh)</label>
+      <input id="f-hv-strom" class="form-input mono" type="number" min="0" step="any" value="${wert(e?.strom_gesamt_kwh)}">
+    </div>
+    <div class="form-group">
+      <label style="display:flex;align-items:center;gap:0.5rem;cursor:pointer">
+        <input id="f-hv-gesch-an" type="checkbox" ${mitGesch ? 'checked' : ''}
+          onchange="document.getElementById('f-hv-gesch-row').style.display=this.checked?'block':'none'">
+        Geschäftlichen Anteil erfassen
+      </label>
+    </div>
+    <div id="f-hv-gesch-row" class="form-group" style="display:${mitGesch ? 'block' : 'none'}">
+      <label class="form-label">davon geschäftlich (kWh)</label>
+      <input id="f-hv-strom-gesch" class="form-input mono" type="number" min="0" step="any" value="${wert(e?.strom_geschaeftlich_kwh)}">
     </div>
     <p class="form-hint">Leere Felder bleiben offen und können später ergänzt werden.</p>
     <div class="form-group">
@@ -6071,7 +6080,7 @@ async function submitHausverbrauchForm() {
     jahr:                    num('f-hv-jahr'),
     waerme_kwh:              num('f-hv-waerme'),
     strom_gesamt_kwh:        num('f-hv-strom'),
-    strom_geschaeftlich_kwh: num('f-hv-strom-gesch'),
+    strom_geschaeftlich_kwh: document.getElementById('f-hv-gesch-an').checked ? num('f-hv-strom-gesch') : null,
     wasser_m3:               num('f-hv-wasser'),
     notiz:                   document.getElementById('f-hv-notiz').value.trim() || null,
   };
