@@ -3320,3 +3320,48 @@ body.demo-mode #backup-zip-link {
 #sp-inv-total,    .sp-summary-footer strong.sum-inv    { color: #A9B6CA; }
 #sp-spar-total,   .sp-summary-footer strong.sum-spar   { color: #BCC772; }
 .sp-summary-footer strong.sum-gfs                      { color: #DCCBA8; }
+
+/* ── Hausverbrauch ─────────────────────────────────────────────────────────── */
+
+.hv-chart-card { margin-bottom: var(--space-8); }
+.hv-chart-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+}
+.hv-canvas-wrap { height: 300px; }
+
+.hv-switch {
+  display: inline-flex;
+  border: 1px solid var(--ink-wash);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.hv-switch-btn {
+  background: transparent;
+  border: none;
+  color: var(--wash-grey);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  letter-spacing: 0.04em;
+  padding: var(--space-2) var(--space-4);
+  cursor: pointer;
+  transition: color 200ms ease-out, background-color 200ms ease-out;
+}
+.hv-switch-btn + .hv-switch-btn { border-left: 1px solid var(--ink-wash); }
+.hv-switch-btn:hover { color: var(--ink-black); }
+.hv-switch-btn.active { background: var(--seal-red); color: var(--surface); }
+.hv-switch-btn:focus-visible { outline: 2px solid var(--seal-red); outline-offset: -2px; }
+
+.hv-einheit { font-size: var(--text-sm); font-weight: 400; color: var(--wash-grey); }
+.hv-schnitt { display: block; margin-top: 2px; }
+
+/* Mehrverbrauch rot, weniger grün */
+.hv-delta { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--wash-grey); }
+.hv-delta--mehr    { color: #F87171; }
+.hv-delta--weniger { color: #4ADE80; }
+
+.hv-table td, .hv-table th { white-space: nowrap; }
+.hv-table td:nth-child(7) { white-space: normal; }

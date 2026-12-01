@@ -2,6 +2,12 @@
 // Alle Personen, Kontonummern und Beträge sind frei erfunden.
 
 export const DEMO = {
+  hausverbrauch: [
+    { id: 1, jahr: 2021, waerme_kwh: 18400, strom_gesamt_kwh: 4200, strom_geschaeftlich_kwh: 900,  wasser_m3: 96,  notiz: null },
+    { id: 2, jahr: 2022, waerme_kwh: 16900, strom_gesamt_kwh: 4050, strom_geschaeftlich_kwh: 850,  wasser_m3: 101, notiz: null },
+    { id: 3, jahr: 2023, waerme_kwh: 15200, strom_gesamt_kwh: 3900, strom_geschaeftlich_kwh: 800,  wasser_m3: 94,  notiz: 'Thermostate getauscht' },
+    { id: 4, jahr: 2024, waerme_kwh: 15800, strom_gesamt_kwh: 3980, strom_geschaeftlich_kwh: 820,  wasser_m3: 99,  notiz: null },
+  ],
 
   konten: [
     { id:1, name:'DKB Girokonto', bank:'DKB', typ:'giro', iban:'DE12 1203 0000 1234 5678 90', saldo:4218.35, waehrung:'EUR', kontoinhaber:'Max Mustermann', notiz:null, bitwarden_name:null, aktualisiert_am:'2026-06-01T10:00:00' },

@@ -112,6 +112,13 @@ export const api = {
     delete: (id)        => request('DELETE', `/sachvermoegen/${id}`),
   },
 
+  hausverbrauch: {
+    list:   ()          => request('GET',    '/hausverbrauch/'),
+    create: (data)      => request('POST',   '/hausverbrauch/', data),
+    update: (id, data)  => request('PUT',    `/hausverbrauch/${id}`, data),
+    delete: (id)        => request('DELETE', `/hausverbrauch/${id}`),
+  },
+
   depots: {
     list:   ()          => request('GET',    '/depots/'),
     create: (data)      => request('POST',   '/depots/', data),

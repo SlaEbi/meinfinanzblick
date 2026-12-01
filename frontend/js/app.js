@@ -1,5 +1,5 @@
-import { api } from './api.js?v=18';
-import { DEMO } from './demo.js?v=2';
+import { api } from './api.js?v=19';
+import { DEMO } from './demo.js?v=3';
 
 // ── Formatierung ────────────────────────────────────────────────────────────
 
@@ -253,6 +253,7 @@ const state = {
   notfall: [],
   todos: [],
   sparziele: [],
+  hausverbrauch: [],
   steuerbescheide: [],
   networth: null,
   charts: {},
@@ -337,9 +338,10 @@ async function loadAll() {
     state.todos          = DEMO.todos;
     state.steuerbescheide = DEMO.steuerbescheide;
     state.sparziele      = DEMO.sparziele;
+    state.hausverbrauch  = DEMO.hausverbrauch ?? [];
     return;
   }
-  const [konten, darlehen, depots, sachwerte, versicherungen, vertraege, kontakte, notfall, networth, todos, steuerbescheide, sparziele] = await Promise.all([
+  const [konten, darlehen, depots, sachwerte, versicherungen, vertraege, kontakte, notfall, networth, todos, steuerbescheide, sparziele, hausverbrauch] = await Promise.all([
     api.konten.list(),
     api.darlehen.list(),
     api.depots.list(),
@@ -352,6 +354,7 @@ async function loadAll() {
     api.todos.list(),
     api.steuerbescheide.list(),
     api.sparziele.list(),
+    api.hausverbrauch.list(),
   ]);
   state.konten         = konten;
   state.darlehen       = darlehen;
@@ -365,6 +368,7 @@ async function loadAll() {
   state.todos          = todos;
   state.steuerbescheide = steuerbescheide;
   state.sparziele      = sparziele;
+  state.hausverbrauch  = hausverbrauch;
 }
 
 function renderCurrentView() {
@@ -384,6 +388,7 @@ function renderCurrentView() {
   if (state.view === 'rechner-immobilie')      renderRechnerImmobilie();
   if (state.view === 'notfall')        renderNotfall();
   if (state.view === 'todos')          renderTodos();
+  if (state.view === 'hausverbrauch')  renderHausverbrauch();
 }
 
 // ── Dashboard ───────────────────────────────────────────────────────────────
@@ -5825,6 +5830,281 @@ window.deleteTodo = async function(id) {
 };
 
 
+
+
+// ── Hausverbrauch ─────────────────────────────────────────────────────────────
+
+const HV_ARTEN = {
+  waerme: { titel: 'Wärme je Jahr',  einheit: 'kWh', feld: 'waerme_kwh' },
+  strom:  { titel: 'Strom je Jahr',  einheit: 'kWh', feld: 'strom_gesamt_kwh' },
+  wasser: { titel: 'Wasser je Jahr', einheit: 'm³',  feld: 'wasser_m3' },
+};
+let hvArt = 'waerme';
+
+const hvZahl = (v) => (v === null || v === undefined || v === '')
+  ? '—'
+  : new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 }).format(v);
+
+const hvPrivat = (e) => (e.strom_gesamt_kwh != null && e.strom_geschaeftlich_kwh != null)
+  ? e.strom_gesamt_kwh - e.strom_geschaeftlich_kwh : null;
+
+// Veränderung gegenüber dem letzten Jahr davor, das für dieses Feld einen Wert hat
+function hvVorjahr(liste, idx, feld) {
+  for (let i = idx - 1; i >= 0; i--) {
+    if (liste[i][feld] != null) return liste[i];
+  }
+  return null;
+}
+
+function hvDeltaHtml(akt, vor) {
+  if (akt == null || vor == null || !vor) return '';
+  const pct = (akt - vor) / vor * 100;
+  const cls = pct > 0.05 ? 'hv-delta--mehr' : pct < -0.05 ? 'hv-delta--weniger' : '';
+  const sign = pct > 0 ? '+' : pct < 0 ? '−' : '±';
+  return `<span class="hv-delta ${cls}">${sign}${new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 }).format(Math.abs(pct))} %</span>`;
+}
+
+function hvKennzahl(liste, feld, label, einheit) {
+  const mitWert = liste.filter(e => e[feld] != null);
+  if (!mitWert.length) {
+    return `<div class="stat-card"><div class="label">${label}</div><div class="value">—</div></div>`;
+  }
+  const letzt = mitWert[mitWert.length - 1];
+  const vor   = mitWert.length > 1 ? mitWert[mitWert.length - 2] : null;
+  const schnitt = mitWert.reduce((s, e) => s + Number(e[feld]), 0) / mitWert.length;
+  return `
+    <div class="stat-card">
+      <div class="label">${label} ${letzt.jahr}</div>
+      <div class="value">${hvZahl(letzt[feld])} <span class="hv-einheit">${einheit}</span></div>
+      <div class="hint mono">
+        ${vor ? `${hvDeltaHtml(letzt[feld], vor[feld])} ggü. ${vor.jahr}` : ''}
+        <span class="hv-schnitt">Ø ${mitWert.length} Jahre: ${hvZahl(Math.round(schnitt))} ${einheit}</span>
+      </div>
+    </div>`;
+}
+
+function renderHausverbrauch() {
+  const liste = [...(state.hausverbrauch ?? [])].sort((a, b) => a.jahr - b.jahr);
+
+  document.getElementById('hv-kpis').innerHTML =
+    hvKennzahl(liste, 'waerme_kwh', 'Wärme', 'kWh') +
+    hvKennzahl(liste, 'strom_gesamt_kwh', 'Strom gesamt', 'kWh') +
+    hvKennzahl(liste, 'strom_geschaeftlich_kwh', 'Strom geschäftlich', 'kWh') +
+    hvKennzahl(liste, 'wasser_m3', 'Wasser', 'm³');
+
+  const tbody = document.getElementById('hausverbrauch-tbody');
+  if (!liste.length) {
+    tbody.innerHTML = '<tr><td colspan="8" class="text-muted" style="text-align:center;padding:2rem">Noch keine Jahre erfasst</td></tr>';
+  } else {
+    const zelle = (idx, feld) => {
+      const e = liste[idx];
+      const vor = hvVorjahr(liste, idx, feld);
+      return `<td class="right mono">${hvZahl(e[feld])}${e[feld] != null && vor ? `<br>${hvDeltaHtml(e[feld], vor[feld])}` : ''}</td>`;
+    };
+    tbody.innerHTML = liste.map((e, idx) => ({ e, idx })).reverse().map(({ e, idx }) => `
+      <tr>
+        <td class="mono"><strong>${e.jahr}</strong></td>
+        ${zelle(idx, 'waerme_kwh')}
+        ${zelle(idx, 'strom_gesamt_kwh')}
+        ${zelle(idx, 'strom_geschaeftlich_kwh')}
+        <td class="right mono">${hvZahl(hvPrivat(e))}</td>
+        ${zelle(idx, 'wasser_m3')}
+        <td class="text-muted">${escapeHtml(e.notiz ?? '')}</td>
+        <td class="right">
+          <button class="btn-icon" onclick="openHausverbrauchForm(${e.id})" title="Bearbeiten">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+          </button>
+          <button class="btn-icon danger" onclick="deleteHausverbrauch(${e.id})" title="Löschen">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4h6v2"/></svg>
+          </button>
+        </td>
+      </tr>`).join('');
+  }
+
+  renderHausverbrauchChart(liste);
+}
+
+function renderHausverbrauchChart(liste) {
+  const art = HV_ARTEN[hvArt];
+  document.getElementById('hv-chart-title').textContent = art.titel;
+  document.getElementById('hv-chart-subtitle').textContent =
+    hvArt === 'strom' ? 'kWh · privat und geschäftlich gestapelt · gestrichelt: Durchschnitt gesamt'
+                      : `${art.einheit} · gestrichelt: Durchschnitt`;
+  document.querySelectorAll('.hv-switch-btn').forEach(b => {
+    const an = b.dataset.hvArt === hvArt;
+    b.classList.toggle('active', an);
+    b.setAttribute('aria-selected', an ? 'true' : 'false');
+  });
+
+  const mitWert = liste.filter(e => e[art.feld] != null);
+  if (!chartEmptyState('chart-hausverbrauch', mitWert.length === 0, 'Für diese Verbrauchsart sind noch keine Werte erfasst.')) {
+    if (state.charts.hausverbrauch) { state.charts.hausverbrauch.destroy(); state.charts.hausverbrauch = null; }
+    return;
+  }
+  if (state.charts.hausverbrauch) state.charts.hausverbrauch.destroy();
+
+  const theme = chartTheme();
+  const labels = liste.map(e => String(e.jahr));
+  const schnitt = mitWert.reduce((s, e) => s + Number(e[art.feld]), 0) / mitWert.length;
+  const mono = { family: "'JetBrains Mono', monospace", size: 10 };
+
+  const datasets = [];
+  if (hvArt === 'strom') {
+    // Jahre ohne Aufteilung zählen komplett als „gesamt“ (nicht aufgeteilt)
+    datasets.push({
+      label: 'Privat',
+      data: liste.map(e => e.strom_geschaeftlich_kwh != null ? hvPrivat(e) : null),
+      backgroundColor: '#4DA8E0', stack: 's', borderRadius: 2,
+    }, {
+      label: 'Geschäftlich',
+      data: liste.map(e => e.strom_geschaeftlich_kwh),
+      backgroundColor: '#F0A030', stack: 's', borderRadius: 2,
+    }, {
+      label: 'Gesamt (nicht aufgeteilt)',
+      data: liste.map(e => e.strom_geschaeftlich_kwh == null ? e.strom_gesamt_kwh : null),
+      backgroundColor: theme.grey, stack: 's', borderRadius: 2,
+    });
+  } else {
+    datasets.push({
+      label: hvArt === 'waerme' ? 'Wärme' : 'Wasser',
+      data: liste.map(e => e[art.feld]),
+      backgroundColor: hvArt === 'waerme' ? theme.accent : '#4DA8E0',
+      borderRadius: 2,
+    });
+  }
+  datasets.push({
+    type: 'line',
+    label: 'Durchschnitt',
+    data: labels.map(() => Math.round(schnitt)),
+    borderColor: theme.grey,
+    borderDash: [5, 5],
+    borderWidth: 1.5,
+    pointRadius: 0,
+    pointHoverRadius: 0,
+  });
+
+  state.charts.hausverbrauch = new Chart(document.getElementById('chart-hausverbrauch').getContext('2d'), {
+    type: 'bar',
+    data: { labels, datasets },
+    options: {
+      maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: {
+          display: hvArt === 'strom',
+          labels: { font: mono, color: theme.grey, boxWidth: 10, filter: (it) => it.text !== 'Durchschnitt' },
+        },
+        tooltip: {
+          bodyFont: mono,
+          filter: (it) => it.raw != null,
+          callbacks: { label: (ctx) => ` ${ctx.dataset.label}: ${hvZahl(ctx.raw)} ${art.einheit}` },
+        },
+      },
+      scales: {
+        x: { stacked: true, ticks: { font: mono, color: theme.grey }, grid: { display: false } },
+        y: {
+          stacked: true,
+          beginAtZero: true,
+          ticks: { font: mono, color: theme.grey, callback: (v) => hvZahl(v) },
+          grid: { color: theme.grid },
+          border: { dash: [4, 4] },
+        },
+      },
+    },
+  });
+}
+
+document.addEventListener('click', (ev) => {
+  const btn = ev.target.closest('.hv-switch-btn');
+  if (!btn) return;
+  hvArt = btn.dataset.hvArt;
+  renderHausverbrauchChart([...(state.hausverbrauch ?? [])].sort((a, b) => a.jahr - b.jahr));
+});
+
+window.openHausverbrauchForm = function(id = null) {
+  state.editingId = id;
+  const e = id ? state.hausverbrauch.find(x => x.id === id) : null;
+  const jahre = state.hausverbrauch.map(x => x.jahr);
+  const vorschlag = e?.jahr ?? (jahre.length ? Math.max(...jahre) + 1 : new Date().getFullYear() - 1);
+  const wert = (v) => v ?? '';
+  document.getElementById('modal-title').textContent = id ? `Verbrauch ${e.jahr} bearbeiten` : 'Jahresverbrauch erfassen';
+  document.getElementById('modal-body').innerHTML = `
+    <div class="form-group">
+      <label class="form-label">Jahr <span class="required">*</span></label>
+      <input id="f-hv-jahr" class="form-input mono" type="number" step="1" value="${vorschlag}">
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">Wärme (kWh)</label>
+        <input id="f-hv-waerme" class="form-input mono" type="number" min="0" step="any" value="${wert(e?.waerme_kwh)}">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Wasser (m³)</label>
+        <input id="f-hv-wasser" class="form-input mono" type="number" min="0" step="any" value="${wert(e?.wasser_m3)}">
+      </div>
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">Strom gesamt (kWh)</label>
+        <input id="f-hv-strom" class="form-input mono" type="number" min="0" step="any" value="${wert(e?.strom_gesamt_kwh)}">
+      </div>
+      <div class="form-group">
+        <label class="form-label">davon geschäftlich (kWh)</label>
+        <input id="f-hv-strom-gesch" class="form-input mono" type="number" min="0" step="any" value="${wert(e?.strom_geschaeftlich_kwh)}">
+      </div>
+    </div>
+    <p class="form-hint">Leere Felder bleiben offen und können später ergänzt werden.</p>
+    <div class="form-group">
+      <label class="form-label">Notiz</label>
+      <input id="f-hv-notiz" class="form-input" value="${escapeHtml(e?.notiz ?? '')}" placeholder="z. B. neue Heizung, Zählertausch">
+    </div>`;
+  document.getElementById('modal-submit').onclick = submitHausverbrauchForm;
+  openModal();
+};
+
+async function submitHausverbrauchForm() {
+  const num = (id) => {
+    const v = document.getElementById(id).value.trim();
+    return v === '' ? null : Number(v);
+  };
+  const data = {
+    jahr:                    num('f-hv-jahr'),
+    waerme_kwh:              num('f-hv-waerme'),
+    strom_gesamt_kwh:        num('f-hv-strom'),
+    strom_geschaeftlich_kwh: num('f-hv-strom-gesch'),
+    wasser_m3:               num('f-hv-wasser'),
+    notiz:                   document.getElementById('f-hv-notiz').value.trim() || null,
+  };
+  if (!data.jahr) return toast('Bitte das Jahr angeben.');
+  if (data.strom_gesamt_kwh != null && data.strom_geschaeftlich_kwh != null
+      && data.strom_geschaeftlich_kwh > data.strom_gesamt_kwh) {
+    return toast('Geschäftlicher Strom kann nicht größer sein als der Gesamtverbrauch.');
+  }
+  try {
+    if (state.editingId) {
+      const upd = await api.hausverbrauch.update(state.editingId, data);
+      state.hausverbrauch = state.hausverbrauch.map(x => x.id === state.editingId ? upd : x);
+      toast(`Verbrauch ${upd.jahr} aktualisiert.`);
+    } else {
+      const neu = await api.hausverbrauch.create(data);
+      state.hausverbrauch.push(neu);
+      toast(`Verbrauch ${neu.jahr} gespeichert.`);
+    }
+    closeModal();
+    renderHausverbrauch();
+  } catch (e) { toast(e.message); }
+}
+
+window.deleteHausverbrauch = async function(id) {
+  const jahr = state.hausverbrauch.find(x => x.id === id)?.jahr ?? '';
+  if (!confirm(`Verbrauch ${jahr} wirklich löschen?`)) return;
+  try {
+    await api.hausverbrauch.delete(id);
+    state.hausverbrauch = state.hausverbrauch.filter(x => x.id !== id);
+    renderHausverbrauch();
+    toast(`Verbrauch ${jahr} gelöscht.`);
+  } catch (e) { toast(e.message); }
+};
 
 
 // ── Globale Exports (für onclick-Handler in HTML) ───────────────────────────

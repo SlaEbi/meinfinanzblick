@@ -928,3 +928,33 @@ class SparzielResponse(SparzielBase):
     benoetigte_monatsrate: float
 
     aktualisiert_am: datetime
+
+
+# ── Hausverbrauch ──────────────────────────────────────────────────────────────
+
+class HausverbrauchBase(BaseModel):
+    jahr: int = Field(ge=1900, le=2200)
+    waerme_kwh: Optional[float] = Field(default=None, ge=0)
+    strom_gesamt_kwh: Optional[float] = Field(default=None, ge=0)
+    strom_geschaeftlich_kwh: Optional[float] = Field(default=None, ge=0)
+    wasser_m3: Optional[float] = Field(default=None, ge=0)
+    notiz: Optional[str] = None
+
+
+class HausverbrauchCreate(HausverbrauchBase):
+    pass
+
+
+class HausverbrauchUpdate(BaseModel):
+    jahr: Optional[int] = Field(default=None, ge=1900, le=2200)
+    waerme_kwh: Optional[float] = Field(default=None, ge=0)
+    strom_gesamt_kwh: Optional[float] = Field(default=None, ge=0)
+    strom_geschaeftlich_kwh: Optional[float] = Field(default=None, ge=0)
+    wasser_m3: Optional[float] = Field(default=None, ge=0)
+    notiz: Optional[str] = None
+
+
+class HausverbrauchResponse(HausverbrauchBase):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    aktualisiert_am: Optional[datetime] = None

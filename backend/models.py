@@ -464,3 +464,17 @@ class SparzielFuetterung(Base):
     erstellt_am = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
     sparziel = relationship('Sparziel', back_populates='fuetterungen')
+
+
+class Hausverbrauch(Base):
+    """Jahresverbrauch des Hauses (Zählerablesung), ein Eintrag je Jahr."""
+    __tablename__ = 'hausverbrauch'
+
+    id = Column(Integer, primary_key=True, index=True)
+    jahr = Column(Integer, nullable=False, unique=True, index=True)
+    waerme_kwh = Column(Numeric)
+    strom_gesamt_kwh = Column(Numeric)
+    strom_geschaeftlich_kwh = Column(Numeric)
+    wasser_m3 = Column(Numeric)
+    notiz = Column(String)
+    aktualisiert_am = Column(DateTime, default=lambda: datetime.now(timezone.utc))

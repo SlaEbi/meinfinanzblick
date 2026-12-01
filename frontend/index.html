@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>MeinFinanzblick</title>
   <link rel="stylesheet" href="/css/tokens.css?v=10">
-  <link rel="stylesheet" href="/css/app.css?v=54">
+  <link rel="stylesheet" href="/css/app.css?v=55">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
 </head>
 <body>
@@ -75,6 +75,14 @@
           <polyline points="9 22 9 12 15 12 15 22"/>
         </svg>
         Sachwerte
+      </div>
+
+      <div class="nav-item" data-view="hausverbrauch">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75">
+          <path d="m12 14 4-4"/>
+          <path d="M3.34 19a10 10 0 1 1 17.32 0"/>
+        </svg>
+        Hausverbrauch
       </div>
 
       <div class="nav-item" data-view="versicherungen">
@@ -1188,6 +1196,56 @@
       </div>
     </section>
 
+    <!-- ────────────────── Hausverbrauch ────────────────── -->
+    <section id="view-hausverbrauch" class="view">
+      <div class="page-header">
+        <div>
+          <h2>Hausverbrauch</h2>
+          <p>Wärme, Strom und Wasser im Jahresvergleich</p>
+        </div>
+        <button class="btn btn-primary" onclick="openHausverbrauchForm()">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
+            <path d="M12 5v14M5 12h14"/>
+          </svg>
+          Jahr erfassen
+        </button>
+      </div>
+      <div id="hv-kpis" class="stat-grid"></div>
+      <div class="chart-card hv-chart-card">
+        <div class="hv-chart-head">
+          <div>
+            <div class="chart-title" id="hv-chart-title">Wärme je Jahr</div>
+            <div class="chart-subtitle" id="hv-chart-subtitle">kWh · gestrichelt: Durchschnitt</div>
+          </div>
+          <div class="hv-switch" role="tablist" aria-label="Verbrauchsart">
+            <button class="hv-switch-btn active" data-hv-art="waerme" role="tab" aria-selected="true">Wärme</button>
+            <button class="hv-switch-btn" data-hv-art="strom" role="tab" aria-selected="false">Strom</button>
+            <button class="hv-switch-btn" data-hv-art="wasser" role="tab" aria-selected="false">Wasser</button>
+          </div>
+        </div>
+        <div class="chart-canvas-wrap hv-canvas-wrap">
+          <canvas id="chart-hausverbrauch"></canvas>
+        </div>
+      </div>
+      <div class="card" style="padding:0">
+        <table class="data-table hv-table">
+          <thead>
+            <tr>
+              <th>Jahr</th>
+              <th class="right">Wärme kWh</th>
+              <th class="right">Strom gesamt kWh</th>
+              <th class="right">davon geschäftlich</th>
+              <th class="right">Strom privat</th>
+              <th class="right">Wasser m³</th>
+              <th>Notiz</th>
+              <th class="right">Aktionen</th>
+            </tr>
+          </thead>
+          <tbody id="hausverbrauch-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- ────────────────── Depots ────────────────── -->
     <section id="view-depots" class="view">
       <div class="page-header">
@@ -1337,7 +1395,7 @@
 <!-- ── Toasts ── -->
 <div id="toast-container" class="toast-container"></div>
 
-<script type="module" src="/js/app.js?v=129"></script>
+<script type="module" src="/js/app.js?v=130"></script>
 
 
 </body>
