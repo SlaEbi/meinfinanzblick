@@ -7,7 +7,7 @@ export const DEMO = {
     { id: 2, jahr: 2022, waerme_kwh: 16900, strom_gesamt_kwh: 4050, strom_geschaeftlich_kwh: 850,  wasser_m3: 101, notiz: null },
     { id: 3, jahr: 2023, waerme_kwh: 15200, strom_gesamt_kwh: 5300, strom_geschaeftlich_kwh: 800, strom_eauto_kwh: 1400,  wasser_m3: 94,  notiz: 'Thermostate getauscht, E-Auto ab Februar' },
     { id: 4, jahr: 2024, waerme_kwh: 15800, strom_gesamt_kwh: 5630, strom_geschaeftlich_kwh: 820, strom_eauto_kwh: 1650,  wasser_m3: 99,  notiz: null },
-    { id: 5, jahr: 2025, waerme_kwh: 15100, strom_gesamt_kwh: 5050, strom_geschaeftlich_kwh: null, strom_eauto_kwh: 1900, wasser_m3: 97,  notiz: 'kein geschäftlicher Strom mehr' },
+    { id: 5, jahr: 2025, waerme_kwh: 15100, strom_gesamt_kwh: 6450, strom_geschaeftlich_kwh: null, strom_eauto_kwh: 1900, strom_eauto2_kwh: 1400, wasser_m3: 97,  notiz: 'kein geschäftlicher Strom mehr, zweites E-Auto' },
   ],
 
   konten: [

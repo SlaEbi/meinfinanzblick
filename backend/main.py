@@ -60,6 +60,7 @@ def _migrate():
         ("darlehens_szenarien", "tilgungsfreie_monate", "INTEGER DEFAULT 0"),
         ("darlehens_szenarien", "erste_rate_datum", "DATE"),
         ("hausverbrauch", "strom_eauto_kwh", "NUMERIC"),
+        ("hausverbrauch", "strom_eauto2_kwh", "NUMERIC"),
     ]
     with engine.connect() as conn:
         for table, col, typ in migrations:

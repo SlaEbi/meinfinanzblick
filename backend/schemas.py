@@ -938,6 +938,7 @@ class HausverbrauchBase(BaseModel):
     strom_gesamt_kwh: Optional[float] = Field(default=None, ge=0)
     strom_geschaeftlich_kwh: Optional[float] = Field(default=None, ge=0)
     strom_eauto_kwh: Optional[float] = Field(default=None, ge=0)
+    strom_eauto2_kwh: Optional[float] = Field(default=None, ge=0)
     wasser_m3: Optional[float] = Field(default=None, ge=0)
     notiz: Optional[str] = None
 
@@ -952,6 +953,7 @@ class HausverbrauchUpdate(BaseModel):
     strom_gesamt_kwh: Optional[float] = Field(default=None, ge=0)
     strom_geschaeftlich_kwh: Optional[float] = Field(default=None, ge=0)
     strom_eauto_kwh: Optional[float] = Field(default=None, ge=0)
+    strom_eauto2_kwh: Optional[float] = Field(default=None, ge=0)
     wasser_m3: Optional[float] = Field(default=None, ge=0)
     notiz: Optional[str] = None
 
