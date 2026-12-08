@@ -6197,13 +6197,47 @@ const RP_SCHICHTEN = {
   sonstige:    { label: 'Sonstiges',                    farbe: '#C09060' },
 };
 const RP_PERSON = { ich: 'Ich', ehefrau: 'Ehefrau' };
+
+// Steuer-, KV- und Wertbasis-Optionen — Standardwerte spiegeln backend/services/rente.py
+const RP_STEUER_RENTE = {
+  kohorte:       'Besteuerungsanteil (gesetzl. Rente, Rürup)',
+  voll:          'voll steuerpflichtig (bAV, Riester, Pension)',
+  ertragsanteil: 'Ertragsanteil (private Rente)',
+  keine:         'steuerfrei',
+};
+const RP_STEUER_KAPITAL = {
+  halbeinkuenfte: 'Halber Ertrag (LV nach 12 J. und ab 62)',
+  abgeltung:      'Abgeltungsteuer auf den Ertrag',
+  fuenftel:       'voll, Fünftelregelung (bAV-Kapital)',
+  keine:          'steuerfrei',
+};
+const RP_KV = {
+  rente:      'wie gesetzliche Rente (halber KV-Satz)',
+  versorgung: 'Versorgungsbezug (voller Satz, Freibetrag)',
+  keine:      'beitragsfrei (in der KVdR)',
+};
+const RP_WERTBASIS = {
+  heute:   'heutige Kaufkraft (wächst mit Inflation)',
+  nominal: 'fester Euro-Betrag zum Beginn',
+};
+const RP_STD_STEUER   = { gesetzlich: 'kohorte', basis: 'kohorte', betrieblich: 'voll', privat: 'ertragsanteil', sonstige: 'keine' };
+const RP_STD_STEUER_K = { gesetzlich: 'keine', basis: 'keine', betrieblich: 'fuenftel', privat: 'halbeinkuenfte', sonstige: 'keine' };
+const RP_STD_KV       = { gesetzlich: 'rente', basis: 'keine', betrieblich: 'versorgung', privat: 'keine', sonstige: 'keine' };
+const RP_STD_BASIS    = { gesetzlich: 'heute', basis: 'heute', betrieblich: 'nominal', privat: 'nominal', sonstige: 'heute' };
+const RP_KV_STATUS    = { kvdr: 'KVdR (Pflicht)', freiwillig: 'Freiwillig gesetzl.', privat: 'Privat' };
+
 let rpPrognose = null;
 let rpRenderLauf = 0;
+let rpBasis = 'real';
 
 const rpMonat = (iso) => iso
   ? new Date(iso).toLocaleDateString('de-DE', { month: '2-digit', year: 'numeric' }) : '—';
 const rpPct = (v) => `${new Intl.NumberFormat('de-DE', { maximumFractionDigits: 2 }).format(Number(v ?? 0))} %`;
 const rpAlter = (j, m) => `${j} J.${m ? ` ${m} M.` : ''}`;
+const rpSteuerart = (b) => b.steuerart
+  ?? (b.auszahlung === 'kapital' ? RP_STD_STEUER_K : RP_STD_STEUER)[b.schicht] ?? 'keine';
+const rpKvArt = (b) => b.kv_art ?? RP_STD_KV[b.schicht] ?? 'keine';
+const rpWertbasis = (b) => b.wertbasis ?? RP_STD_BASIS[b.schicht] ?? 'nominal';
 
 async function renderRente() {
   const lauf = ++rpRenderLauf;
@@ -6227,6 +6261,7 @@ function renderRenteKpis() {
   const el = document.getElementById('rp-kpis');
   const k = p.kennzahlen;
   if (!k) { el.innerHTML = ''; return; }
+  const e = state.rente.einstellungen ?? {};
 
   const personKarte = (key) => {
     const pe = p.personen[key];
@@ -6245,25 +6280,29 @@ function renderRenteKpis() {
   const luecke = Number(k.luecke_monatlich);
   const ueber  = Number(k.ueberschuss_monatlich);
   const bedarf = Number(k.bedarf_monatlich);
-  const ab = `ab ${rpMonat(k.stichtag)}`;
   const jahre = Math.round(k.laufzeit_monate / 12);
   el.innerHTML =
     personKarte('ich') + personKarte('ehefrau') + `
     <div class="stat-card stat-card--blue">
-      <div class="label">Renten gesamt mtl.</div>
-      <div class="value">${fmt.eurKurz(k.einkommen_monatlich)}</div>
-      <div class="hint mono">${ab} · brutto${k.deckungsquote_pct != null ? `<span class="rp-sub">deckt ${Math.round(k.deckungsquote_pct)} % des Bedarfs</span>` : ''}</div>
+      <div class="label">Netto mtl. ${k.jahr}</div>
+      <div class="value">${fmt.eurKurz(k.netto_monatlich)}</div>
+      <div class="hint mono">
+        <span class="rp-sub">brutto ${fmt.eurKurz(k.brutto_monatlich)} · Steuer ${fmt.eurKurz(k.steuer_monatlich)} · KV/PV ${fmt.eurKurz(k.kv_monatlich)}</span>
+        <span class="rp-sub">heutige Kaufkraft · nominal brutto ${fmt.eurKurz(k.brutto_nominal_monatlich)}</span>
+      </div>
     </div>
     <div class="stat-card ${!bedarf ? 'stat-card--grey' : luecke > 0 ? 'stat-card--red' : 'stat-card--green'}">
       <div class="label">${luecke > 0 || !bedarf ? 'Rentenlücke mtl.' : 'Überschuss mtl.'}</div>
       <div class="value">${bedarf ? fmt.eurKurz(luecke > 0 ? luecke : ueber) : '—'}</div>
-      <div class="hint mono">${bedarf ? `Bedarf ${fmt.eurKurz(bedarf)} (heutige €)` : 'Bedarf in den Eckdaten eintragen'}</div>
+      <div class="hint mono">${bedarf
+        ? `Bedarf netto ${fmt.eurKurz(bedarf)}${k.deckungsquote_pct != null ? `<span class="rp-sub">Renten decken ${Math.round(k.deckungsquote_pct)} %</span>` : ''}`
+        : 'Bedarf in den Eckdaten eintragen'}</div>
     </div>
     <div class="stat-card ${luecke > 0 ? 'stat-card--gold' : 'stat-card--grey'}">
       <div class="label">Kapitalbedarf</div>
       <div class="value">${fmt.eurKurz(k.kapitalbedarf)}</div>
-      <div class="hint mono">für ${jahre} Jahre bei ${rpPct(state.rente.einstellungen?.entnahme_zins_pct)} Zins
-        ${Number(k.kapital_aus_auszahlungen) > 0 ? `<span class="rp-sub">nach Kapitalauszahlungen noch ${fmt.eurKurz(k.kapital_restbedarf)}</span>` : ''}
+      <div class="hint mono">für ${jahre} Jahre · ${rpPct(e.entnahme_zins_pct)} Zins, real ${rpPct(k.realzins_pct)}
+        ${Number(k.kapital_aus_auszahlungen) > 0 ? `<span class="rp-sub">nach Kapitalauszahlungen (netto) noch ${fmt.eurKurz(k.kapital_restbedarf)}</span>` : ''}
       </div>
     </div>`;
 }
@@ -6272,6 +6311,7 @@ function renderRenteEreignisse() {
   const ol = document.getElementById('rp-ereignisse');
   const ev = rpPrognose.ereignisse ?? [];
   if (!ev.length) { ol.innerHTML = '<li class="text-muted">Noch keine Meilensteine</li>'; return; }
+  const kapital = Object.fromEntries((rpPrognose.kapitalauszahlungen ?? []).map(k => [`${k.datum}|${k.bezeichnung}`, k]));
   const geb = {
     ich: state.rente.einstellungen?.geburtsdatum_ich,
     ehefrau: state.rente.einstellungen?.geburtsdatum_ehefrau,
@@ -6283,12 +6323,15 @@ function renderRenteEreignisse() {
     if (d.getMonth() < g.getMonth() || (d.getMonth() === g.getMonth() && d.getDate() < g.getDate())) a--;
     return ` · ${RP_PERSON[person]} ${a} J.`;
   };
-  ol.innerHTML = ev.map(e => `
+  ol.innerHTML = ev.map(e => {
+    const ka = e.art === 'kapital' ? kapital[`${e.datum}|${e.titel.replace('Kapitalauszahlung ', '')}`] : null;
+    return `
     <li class="rp-ev--${e.art}">
       <div class="rp-ev-datum">${rpMonat(e.datum)}${alterBei(e.person, e.datum)}</div>
       <div class="rp-ev-titel">${escapeHtml(e.titel)}</div>
-      ${e.betrag != null ? `<div class="rp-ev-betrag">${fmt.eur(e.betrag)}</div>` : ''}
-    </li>`).join('');
+      ${e.betrag != null ? `<div class="rp-ev-betrag">${fmt.eur(e.betrag)}${ka ? ` · netto ${fmt.eurKurz(ka.netto_real)} heute` : ''}</div>` : ''}
+    </li>`;
+  }).join('');
 }
 
 function renderRenteTabelle() {
@@ -6303,13 +6346,17 @@ function renderRenteTabelle() {
     const p = rpPrognose?.personen?.[b.person];
     return p ? `${rpMonat(p.rentenbeginn)}<span class="rp-sub">mit Rentenbeginn</span>` : 'mit Rentenbeginn';
   };
+  const kurz = { kohorte: 'Besteuerungsanteil', voll: 'voll steuerpflichtig', ertragsanteil: 'Ertragsanteil',
+                 keine: 'steuerfrei', halbeinkuenfte: 'halber Ertrag', abgeltung: 'Abgeltungsteuer', fuenftel: 'Fünftelregelung' };
+  const kvKurz = { rente: 'KV halb', versorgung: 'KV Versorgungsbezug', keine: 'KV-frei' };
   const vorEinemJahr = new Date(); vorEinemJahr.setFullYear(vorEinemJahr.getFullYear() - 1);
   const stand = (b) => !b.stand_datum ? '—'
     : new Date(b.stand_datum) < vorEinemJahr
       ? `<span class="rp-alt" title="Älter als ein Jahr — neue Standmitteilung eintragen">${fmt.date(b.stand_datum)}</span>`
       : fmt.date(b.stand_datum);
   const sortiert = [...liste].sort((a, b) =>
-    Object.keys(RP_PERSON).indexOf(a.person) - Object.keys(RP_PERSON).indexOf(b.person) || Object.keys(RP_SCHICHTEN).indexOf(a.schicht) - Object.keys(RP_SCHICHTEN).indexOf(b.schicht));
+    Object.keys(RP_PERSON).indexOf(a.person) - Object.keys(RP_PERSON).indexOf(b.person) ||
+    Object.keys(RP_SCHICHTEN).indexOf(a.schicht) - Object.keys(RP_SCHICHTEN).indexOf(b.schicht));
   tbody.innerHTML = sortiert.map(b => {
     const s = RP_SCHICHTEN[b.schicht] ?? RP_SCHICHTEN.sonstige;
     const rente = b.auszahlung === 'rente';
@@ -6318,10 +6365,13 @@ function renderRenteTabelle() {
         <td><strong>${escapeHtml(b.bezeichnung)}</strong>
           ${b.anbieter || b.vertragsnummer ? `<span class="rp-sub">${escapeHtml([b.anbieter, b.vertragsnummer].filter(Boolean).join(' · '))}</span>` : ''}</td>
         <td>${RP_PERSON[b.person]}</td>
-        <td><span class="rp-schicht-dot" style="background:${s.farbe}"></span>${s.label}</td>
-        <td class="right mono">${rente ? fmt.eur(b.rente_monatlich) : '—'}</td>
+        <td><span class="rp-schicht-dot" style="background:${s.farbe}"></span>${s.label}
+          <span class="rp-sub">${kurz[rpSteuerart(b)]}${rente || rpKvArt(b) === 'versorgung' ? ` · ${kvKurz[rpKvArt(b)]}` : ''}</span></td>
+        <td class="right mono">${rente ? fmt.eur(b.rente_monatlich) : '—'}
+          ${rente ? `<span class="rp-sub">${rpWertbasis(b) === 'heute' ? 'heutiger Wert' : 'fester Betrag'}</span>` : ''}</td>
         <td class="right mono">${rente && b.rente_garantiert_monatlich != null ? fmt.eur(b.rente_garantiert_monatlich) : '—'}</td>
-        <td class="right mono">${rente ? '—' : fmt.eur(b.kapital_betrag)}</td>
+        <td class="right mono">${rente ? '—' : fmt.eur(b.kapital_betrag)}
+          ${!rente && Number(b.eingezahlte_beitraege) ? `<span class="rp-sub">Beiträge ${fmt.eurKurz(b.eingezahlte_beitraege)}</span>` : ''}</td>
         <td class="mono">${beginnVon(b)}${b.ende ? `<span class="rp-sub">bis ${rpMonat(b.ende)}</span>` : ''}</td>
         <td class="right mono">${rente && Number(b.dynamik_pct) ? `${rpPct(b.dynamik_pct)} p. a.` : '—'}</td>
         <td class="mono">${stand(b)}</td>
@@ -6339,18 +6389,29 @@ function renderRenteTabelle() {
 
 function renderRenteChart() {
   const p = rpPrognose;
+  if (!p) return;
+  const nominal = rpBasis === 'nominal';
+  document.querySelectorAll('.rp-switch-btn').forEach(b => {
+    const an = b.dataset.rpBasis === rpBasis;
+    b.classList.toggle('active', an);
+    b.setAttribute('aria-selected', an ? 'true' : 'false');
+  });
   const bausteine = state.rente.bausteine ?? [];
   const renten = bausteine.filter(b => b.auszahlung === 'rente');
   // Erst ab dem Jahr vor der ersten Zahlung zeigen — davor sind alle Balken leer
   const erstesJahr = p.jahre.findIndex(z => Number(z.summe) > 0 || Number(z.bedarf) > 0);
   const zeilen = erstesJahr < 0 ? [] : p.jahre.slice(Math.max(0, erstesJahr - 1));
-  const leer = !zeilen.length;
-  if (!chartEmptyState('chart-rente', leer, p.kennzahlen ? 'Noch keine laufenden Renten erfasst.' : 'Eckdaten fehlen: Geburtsdatum eintragen.')) {
+  const erwerb = zeilen.filter(z => z.erwerbsphase && Number(z.summe) > 0).length;
+  document.getElementById('rp-chart-subtitle').textContent =
+    `€ je Monat (Ø im Jahr) · ${nominal ? 'nominal, mit Inflation' : 'in heutiger Kaufkraft'} · Linie: netto, gestrichelt: Bedarf`
+    + (erwerb ? ' · vor vollem Ruhestand ohne Arbeitseinkommen gerechnet' : '');
+  if (!chartEmptyState('chart-rente', !zeilen.length, p.kennzahlen ? 'Noch keine laufenden Renten erfasst.' : 'Eckdaten fehlen: Geburtsdatum eintragen.')) {
     if (state.charts.rente) { state.charts.rente.destroy(); state.charts.rente = null; }
     return;
   }
   if (state.charts.rente) state.charts.rente.destroy();
 
+  const wert = (z, v) => Number(v) * (nominal ? Number(z.faktor) : 1);
   const theme = chartTheme();
   const mono = { family: "'JetBrains Mono', monospace", size: 10 };
   const labels = zeilen.map(z => String(z.jahr));
@@ -6358,18 +6419,24 @@ function renderRenteChart() {
     .filter(([key]) => renten.some(b => b.schicht === key))
     .map(([key, s]) => ({
       label: s.label,
-      data: zeilen.map(z => renten.filter(b => b.schicht === key)
-        .reduce((sum, b) => sum + Number(z.quellen[b.id] ?? 0), 0)),
+      data: zeilen.map(z => wert(z, renten.filter(b => b.schicht === key)
+        .reduce((sum, b) => sum + Number(z.quellen[b.id] ?? 0), 0))),
       backgroundColor: s.farbe,
       stack: 's',
       borderRadius: 2,
+      order: 2,
     }));
+  datasets.push({
+    type: 'line', label: 'Netto', stack: 'netto',
+    data: zeilen.map(z => Number(z.summe) ? wert(z, z.netto) : null),
+    borderColor: theme.text, borderWidth: 1.75, pointRadius: 0, pointHoverRadius: 3, order: 1,
+  });
   if (zeilen.some(z => Number(z.bedarf) > 0)) {
     datasets.push({
-      type: 'line', label: 'Bedarf',
-      data: zeilen.map(z => Number(z.bedarf) || null),
+      type: 'line', label: 'Bedarf', stack: 'bedarf',
+      data: zeilen.map(z => Number(z.bedarf) ? wert(z, z.bedarf) : null),
       borderColor: theme.accent, borderDash: [5, 5], borderWidth: 1.5,
-      pointRadius: 0, pointHoverRadius: 0, stepped: true,
+      pointRadius: 0, pointHoverRadius: 0, stepped: true, order: 0,
     });
   }
   const alterText = (i) => Object.entries(zeilen[i].alter)
@@ -6385,6 +6452,7 @@ function renderRenteChart() {
         legend: { labels: { font: mono, color: theme.grey, boxWidth: 10 } },
         tooltip: {
           bodyFont: mono,
+          footerFont: mono,
           filter: (it) => it.raw != null && it.raw !== 0,
           callbacks: {
             title: (items) => `${items[0].label} · ${alterText(items[0].dataIndex)}`,
@@ -6392,7 +6460,10 @@ function renderRenteChart() {
             footer: (items) => {
               const z = zeilen[items[0].dataIndex];
               const luecke = Number(z.luecke);
-              return [`Renten gesamt: ${fmt.eurKurz(z.summe)}`, ...(luecke > 0 ? [`Lücke: ${fmt.eurKurz(luecke)}`] : [])];
+              return [
+                `Brutto ${fmt.eurKurz(wert(z, z.summe))} − Steuer ${fmt.eurKurz(wert(z, z.steuer))} − KV/PV ${fmt.eurKurz(wert(z, z.kv))}`,
+                ...(luecke > 0 ? [`Lücke: ${fmt.eurKurz(wert(z, luecke))}`] : []),
+              ];
             },
           },
         },
@@ -6409,7 +6480,19 @@ function renderRenteChart() {
   });
 }
 
+document.addEventListener('click', (ev) => {
+  const btn = ev.target.closest('.rp-switch-btn');
+  if (!btn) return;
+  rpBasis = btn.dataset.rpBasis;
+  renderRenteChart();
+});
+
 // ── Eckdaten ──
+
+window.rpKvStatusUmschalten = function(key) {
+  const privat = document.getElementById(`f-rp-kv-${key}`).value === 'privat';
+  document.getElementById(`f-rp-pkv-${key}-row`).style.display = privat ? '' : 'none';
+};
 
 window.openRentenEinstellungen = function() {
   const e = state.rente.einstellungen ?? {};
@@ -6418,6 +6501,17 @@ window.openRentenEinstellungen = function() {
     const pe = rpPrognose?.personen?.[key];
     return pe ? `leer = Regelaltersgrenze (${rpAlter(pe.regelaltersgrenze_jahre, pe.regelaltersgrenze_monate)})` : 'leer = Regelaltersgrenze';
   };
+  const opt = (map, sel) => Object.entries(map).map(([k, l]) =>
+    `<option value="${k}"${k === sel ? ' selected' : ''}>${l}</option>`).join('');
+  const kvBlock = (key, titel) => `
+    <div class="form-group">
+      <label class="form-label">Krankenversicherung ${titel}</label>
+      <select id="f-rp-kv-${key}" class="form-input" onchange="rpKvStatusUmschalten('${key}')">${opt(RP_KV_STATUS, e[`kv_status_${key}`] ?? 'kvdr')}</select>
+    </div>
+    <div id="f-rp-pkv-${key}-row" class="form-group" style="display:${e[`kv_status_${key}`] === 'privat' ? '' : 'none'}">
+      <label class="form-label">PKV-Beitrag ${titel} mtl. im Ruhestand (€, heute)</label>
+      <input id="f-rp-pkv-${key}" class="form-input mono" type="number" min="0" step="10" value="${w(e[`kv_beitrag_privat_${key}`])}">
+    </div>`;
   state.editingId = null;
   document.getElementById('modal-title').textContent = 'Eckdaten der Rentenplanung';
   document.getElementById('modal-body').innerHTML = `
@@ -6450,9 +6544,9 @@ window.openRentenEinstellungen = function() {
       </div>
     </div>
     <div class="form-group">
-      <label class="form-label">Monatlicher Bedarf im Ruhestand (€, heutige Kaufkraft)</label>
+      <label class="form-label">Monatlicher Bedarf im Ruhestand, netto (€, heutige Kaufkraft)</label>
       <input id="f-rp-bedarf" class="form-input mono" type="number" min="0" step="50" value="${w(e.bedarf_monatlich)}">
-      <p class="form-hint">Was ihr beide zusammen im Monat zum Leben braucht, brutto vor Steuer und Krankenversicherung.</p>
+      <p class="form-hint">Was ihr beide zusammen im Monat ausgeben wollt, nach Steuer und Krankenversicherung.</p>
     </div>
     <div class="form-row">
       <div class="form-group">
@@ -6460,10 +6554,39 @@ window.openRentenEinstellungen = function() {
         <input id="f-rp-ende" class="form-input mono" type="number" min="60" max="110" step="1" value="${w(e.planungsende_alter ?? 95)}">
       </div>
       <div class="form-group">
+        <label class="form-label">Inflation (% p. a.)</label>
+        <input id="f-rp-inflation" class="form-input mono" type="number" min="-2" max="15" step="0.1" value="${w(e.inflation_pct ?? 2)}">
+      </div>
+      <div class="form-group">
         <label class="form-label">Zins auf Rücklagen (% p. a.)</label>
         <input id="f-rp-zins" class="form-input mono" type="number" min="-5" max="15" step="0.1" value="${w(e.entnahme_zins_pct ?? 2)}">
       </div>
-    </div>`;
+    </div>
+
+    <div class="form-section-head">Steuer &amp; Krankenversicherung im Ruhestand</div>
+    <div class="form-row">
+      <div>${kvBlock('ich', 'ich')}</div>
+      <div>${kvBlock('ehefrau', 'Ehefrau')}</div>
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">KV-Zusatzbeitrag (%)</label>
+        <input id="f-rp-kvz" class="form-input mono" type="number" min="0" max="10" step="0.1" value="${w(e.kv_zusatz_pct ?? 2.9)}">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Pflegeversicherung (%)</label>
+        <input id="f-rp-pv" class="form-input mono" type="number" min="0" max="10" step="0.1" value="${w(e.pv_satz_pct ?? 3.6)}">
+        <p class="form-hint">3,6 %, kinderlos 4,2 %</p>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Kirchensteuer</label>
+        <select id="f-rp-kist" class="form-input">
+          ${[[0, 'keine'], [8, '8 % (BY, BW)'], [9, '9 %']].map(([v, l]) =>
+            `<option value="${v}"${Number(e.kirchensteuer_pct ?? 0) === v ? ' selected' : ''}>${l}</option>`).join('')}
+        </select>
+      </div>
+    </div>
+    <p class="form-hint">Steuer nach heutigem Tarif, bei eingetragener Ehefrau mit Splitting. Freibeträge und Grenzen wachsen in der Rechnung mit der Inflation, nur der Rentenfreibetrag bleibt fest.</p>`;
   document.getElementById('modal-submit').onclick = submitRentenEinstellungen;
   openModal();
 };
@@ -6472,15 +6595,23 @@ async function submitRentenEinstellungen() {
   const v = (id) => document.getElementById(id).value.trim();
   const n = (id) => v(id) === '' ? null : Number(v(id));
   const data = {
-    geburtsdatum_ich:        v('f-rp-geb-ich') || null,
-    geburtsdatum_ehefrau:    v('f-rp-geb-ehefrau') || null,
-    eintritt_jahre_ich:      n('f-rp-ej-ich'),
-    eintritt_monate_ich:     n('f-rp-em-ich') ?? 0,
-    eintritt_jahre_ehefrau:  n('f-rp-ej-ehefrau'),
-    eintritt_monate_ehefrau: n('f-rp-em-ehefrau') ?? 0,
-    bedarf_monatlich:        n('f-rp-bedarf') ?? 0,
-    planungsende_alter:      n('f-rp-ende') ?? 95,
-    entnahme_zins_pct:       n('f-rp-zins') ?? 0,
+    geburtsdatum_ich:          v('f-rp-geb-ich') || null,
+    geburtsdatum_ehefrau:      v('f-rp-geb-ehefrau') || null,
+    eintritt_jahre_ich:        n('f-rp-ej-ich'),
+    eintritt_monate_ich:       n('f-rp-em-ich') ?? 0,
+    eintritt_jahre_ehefrau:    n('f-rp-ej-ehefrau'),
+    eintritt_monate_ehefrau:   n('f-rp-em-ehefrau') ?? 0,
+    bedarf_monatlich:          n('f-rp-bedarf') ?? 0,
+    planungsende_alter:        n('f-rp-ende') ?? 95,
+    entnahme_zins_pct:         n('f-rp-zins') ?? 0,
+    inflation_pct:             n('f-rp-inflation') ?? 0,
+    kv_zusatz_pct:             n('f-rp-kvz') ?? 0,
+    pv_satz_pct:               n('f-rp-pv') ?? 0,
+    kirchensteuer_pct:         n('f-rp-kist') ?? 0,
+    kv_status_ich:             v('f-rp-kv-ich'),
+    kv_status_ehefrau:         v('f-rp-kv-ehefrau'),
+    kv_beitrag_privat_ich:     n('f-rp-pkv-ich') ?? 0,
+    kv_beitrag_privat_ehefrau: n('f-rp-pkv-ehefrau') ?? 0,
   };
   if (!data.geburtsdatum_ich) return toast('Bitte dein Geburtsdatum angeben.');
   try {
@@ -6493,11 +6624,30 @@ async function submitRentenEinstellungen() {
 
 // ── Bausteine ──
 
+// Auswahl „Automatisch" zeigt, was die Schicht als Standard ergibt
+function rpStandardOptionen() {
+  const schicht = document.getElementById('f-rp-schicht').value;
+  const kapital = document.getElementById('f-rp-auszahlung').value === 'kapital';
+  const setze = (id, map, std) => {
+    const sel = document.getElementById(id);
+    const wert = sel.value;
+    sel.innerHTML = `<option value="">Automatisch: ${map[std]}</option>` +
+      Object.entries(map).map(([k, l]) => `<option value="${k}">${l}</option>`).join('');
+    sel.value = wert in map ? wert : '';
+  };
+  setze('f-rp-steuer', kapital ? RP_STEUER_KAPITAL : RP_STEUER_RENTE,
+        (kapital ? RP_STD_STEUER_K : RP_STD_STEUER)[schicht]);
+  setze('f-rp-kvart', RP_KV, RP_STD_KV[schicht]);
+  setze('f-rp-wertbasis', RP_WERTBASIS, RP_STD_BASIS[schicht]);
+}
+window.rpStandardOptionen = rpStandardOptionen;
+
 window.rpAuszahlungUmschalten = function() {
   const kapital = document.getElementById('f-rp-auszahlung').value === 'kapital';
   document.getElementById('f-rp-rente-felder').style.display = kapital ? 'none' : '';
   document.getElementById('f-rp-kapital-felder').style.display = kapital ? '' : 'none';
   document.getElementById('f-rp-beginn-label').textContent = kapital ? 'Auszahlung am' : 'Beginn';
+  rpStandardOptionen();
 };
 
 window.openRentenbausteinForm = function(id = null) {
@@ -6520,7 +6670,7 @@ window.openRentenbausteinForm = function(id = null) {
       </div>
       <div class="form-group">
         <label class="form-label">Art</label>
-        <select id="f-rp-schicht" class="form-input">${opt(RP_SCHICHTEN, b?.schicht ?? 'gesetzlich')}</select>
+        <select id="f-rp-schicht" class="form-input" onchange="rpStandardOptionen()">${opt(RP_SCHICHTEN, b?.schicht ?? 'gesetzlich')}</select>
       </div>
     </div>
     <div class="form-row">
@@ -6551,11 +6701,16 @@ window.openRentenbausteinForm = function(id = null) {
           <input id="f-rp-garantiert" class="form-input mono" type="number" min="0" step="any" value="${w(b?.rente_garantiert_monatlich)}">
         </div>
       </div>
+      <div class="form-group">
+        <label class="form-label">Betrag gilt in</label>
+        <select id="f-rp-wertbasis" class="form-input"></select>
+        <p class="form-hint">Die DRV-Renteninfo nennt Werte ohne künftige Anpassungen, also in heutiger Kaufkraft. Private Verträge nennen feste Euro-Beträge.</p>
+      </div>
       <div class="form-row">
         <div class="form-group">
-          <label class="form-label">Jährliche Steigerung (%)</label>
+          <label class="form-label">Steigerung ab Beginn (% p. a.)</label>
           <input id="f-rp-dynamik" class="form-input mono" type="number" min="-10" max="20" step="0.1" value="${w(b?.dynamik_pct ?? 0)}">
-          <p class="form-hint">Rentenanpassung bzw. Überschüsse ab Beginn</p>
+          <p class="form-hint">Rentenanpassung bzw. Überschüsse, nominal</p>
         </div>
         <div class="form-group">
           <label class="form-label">Ende (nur befristete Renten)</label>
@@ -6564,9 +6719,16 @@ window.openRentenbausteinForm = function(id = null) {
       </div>
     </div>
     <div id="f-rp-kapital-felder" style="display:${kapital ? '' : 'none'}">
-      <div class="form-group">
-        <label class="form-label">Kapital (€)</label>
-        <input id="f-rp-kapital" class="form-input mono" type="number" min="0" step="any" value="${w(b?.kapital_betrag)}">
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Kapital (€)</label>
+          <input id="f-rp-kapital" class="form-input mono" type="number" min="0" step="any" value="${w(b?.kapital_betrag)}">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Eingezahlte Beiträge (€)</label>
+          <input id="f-rp-beitraege" class="form-input mono" type="number" min="0" step="any" value="${w(b?.eingezahlte_beitraege || '')}">
+          <p class="form-hint">Für die Besteuerung des Ertrags</p>
+        </div>
       </div>
     </div>
     <div class="form-row">
@@ -6581,10 +6743,25 @@ window.openRentenbausteinForm = function(id = null) {
         <p class="form-hint">Datum der Renteninfo / Standmitteilung</p>
       </div>
     </div>
+    <div class="form-section-head">Steuer &amp; Krankenversicherung</div>
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">Besteuerung</label>
+        <select id="f-rp-steuer" class="form-input"></select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Kranken-/Pflegeversicherung</label>
+        <select id="f-rp-kvart" class="form-input"></select>
+      </div>
+    </div>
     <div class="form-group">
       <label class="form-label">Notiz</label>
       <input id="f-rp-notiz" class="form-input" value="${escapeHtml(b?.notiz ?? '')}">
     </div>`;
+  rpStandardOptionen();
+  document.getElementById('f-rp-steuer').value = b?.steuerart ?? '';
+  document.getElementById('f-rp-kvart').value = b?.kv_art ?? '';
+  document.getElementById('f-rp-wertbasis').value = b?.wertbasis ?? '';
   document.getElementById('modal-submit').onclick = submitRentenbaustein;
   openModal();
 };
@@ -6603,9 +6780,13 @@ async function submitRentenbaustein() {
     rente_monatlich:            kapital ? 0 : (n('f-rp-rente') ?? 0),
     rente_garantiert_monatlich: kapital ? null : n('f-rp-garantiert'),
     kapital_betrag:             kapital ? (n('f-rp-kapital') ?? 0) : 0,
+    eingezahlte_beitraege:      kapital ? (n('f-rp-beitraege') ?? 0) : 0,
     beginn:                     v('f-rp-beginn') || null,
     ende:                       kapital ? null : (v('f-rp-ende-datum') || null),
     dynamik_pct:                kapital ? 0 : (n('f-rp-dynamik') ?? 0),
+    wertbasis:                  kapital ? null : (v('f-rp-wertbasis') || null),
+    steuerart:                  v('f-rp-steuer') || null,
+    kv_art:                     v('f-rp-kvart') || null,
     stand_datum:                v('f-rp-stand') || null,
     notiz:                      v('f-rp-notiz') || null,
   };

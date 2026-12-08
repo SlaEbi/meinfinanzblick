@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>MeinFinanzblick</title>
   <link rel="stylesheet" href="/css/tokens.css?v=10">
-  <link rel="stylesheet" href="/css/app.css?v=56">
+  <link rel="stylesheet" href="/css/app.css?v=57">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
 </head>
 <body>
@@ -1209,7 +1209,7 @@
       <div class="page-header">
         <div>
           <h2>Rentenplanung</h2>
-          <p>Alterseinkommen aus allen Quellen · brutto, ohne Inflation</p>
+          <p>Alterseinkommen aus allen Quellen · netto nach Steuer und Krankenversicherung</p>
         </div>
         <div class="rp-actions">
           <button class="btn btn-ghost" onclick="openRentenEinstellungen()">
@@ -1230,8 +1230,16 @@
       <div id="rp-kpis" class="stat-grid"></div>
       <div class="chart-grid rp-grid">
         <div class="chart-card">
-          <div class="chart-title">Einkommen im Ruhestand je Jahr</div>
-          <div class="chart-subtitle" id="rp-chart-subtitle">€ je Monat (Ø im Jahr) · gestrichelt: Bedarf</div>
+          <div class="rp-chart-head">
+            <div>
+              <div class="chart-title">Einkommen im Ruhestand je Jahr</div>
+              <div class="chart-subtitle" id="rp-chart-subtitle">€ je Monat (Ø im Jahr)</div>
+            </div>
+            <div class="rp-switch" role="tablist" aria-label="Wertbasis">
+              <button class="rp-switch-btn active" data-rp-basis="real" role="tab" aria-selected="true">Heutige Kaufkraft</button>
+              <button class="rp-switch-btn" data-rp-basis="nominal" role="tab" aria-selected="false">Nominal</button>
+            </div>
+          </div>
           <div class="chart-canvas-wrap rp-canvas-wrap">
             <canvas id="chart-rente"></canvas>
           </div>
@@ -1464,7 +1472,7 @@
 <!-- ── Toasts ── -->
 <div id="toast-container" class="toast-container"></div>
 
-<script type="module" src="/js/app.js?v=134"></script>
+<script type="module" src="/js/app.js?v=135"></script>
 
 
 </body>

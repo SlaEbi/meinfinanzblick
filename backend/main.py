@@ -61,6 +61,18 @@ def _migrate():
         ("darlehens_szenarien", "erste_rate_datum", "DATE"),
         ("hausverbrauch", "strom_eauto_kwh", "NUMERIC"),
         ("hausverbrauch", "strom_eauto2_kwh", "NUMERIC"),
+        ("renten_einstellungen", "inflation_pct",             "NUMERIC DEFAULT 2"),
+        ("renten_einstellungen", "kv_zusatz_pct",             "NUMERIC DEFAULT 2.9"),
+        ("renten_einstellungen", "pv_satz_pct",               "NUMERIC DEFAULT 3.6"),
+        ("renten_einstellungen", "kirchensteuer_pct",         "NUMERIC DEFAULT 0"),
+        ("renten_einstellungen", "kv_status_ich",             "TEXT DEFAULT 'kvdr'"),
+        ("renten_einstellungen", "kv_status_ehefrau",         "TEXT DEFAULT 'kvdr'"),
+        ("renten_einstellungen", "kv_beitrag_privat_ich",     "NUMERIC DEFAULT 0"),
+        ("renten_einstellungen", "kv_beitrag_privat_ehefrau", "NUMERIC DEFAULT 0"),
+        ("rentenbausteine",      "steuerart",                 "TEXT"),
+        ("rentenbausteine",      "kv_art",                    "TEXT"),
+        ("rentenbausteine",      "wertbasis",                 "TEXT"),
+        ("rentenbausteine",      "eingezahlte_beitraege",     "NUMERIC DEFAULT 0"),
     ]
     with engine.connect() as conn:
         for table, col, typ in migrations:

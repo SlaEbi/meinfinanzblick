@@ -1,17 +1,36 @@
-"""Rentenplanung (Phase A) — Rentenbeginn, Einkommens-Zeitstrahl, Brutto-Lücke.
+"""Rentenplanung — Rentenbeginn, Einkommens-Zeitstrahl, Netto-Lücke.
 
-Alle Beträge sind Brutto-Monatswerte ohne Inflation, Steuer und KV/PV
-(kommt in Phase B). Gerechnet wird in Decimal, gerundet wird erst am Ende
-auf volle Cent.
+Phase A: Brutto-Renten je Baustein, Rentenbeginn nach Regelaltersgrenze.
+Phase B: Netto nach Einkommensteuer, Soli, Kirchensteuer und Kranken-/
+Pflegeversicherung, alles in heutiger Kaufkraft.
+
+Rechenansatz „real": Jede nominale Zahlung wird mit der angenommenen
+Inflation auf heutige Euro abgezinst. Steuertarif, KV-Freibeträge und
+Beitragsbemessungsgrenze werden mit den heutigen Werten angewendet — das
+entspricht der Annahme, dass sie mit der Inflation mitwachsen. Nur der
+Rentenfreibetrag der gesetzlichen Rente bleibt nominal fest (§ 22 EStG)
+und verliert darum real an Wert.
+
+Planungsrechnung für die eigene Vorsorge, keine Steuer- oder Rentenberatung.
 """
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Optional
 
+from .steuer import est_tarif, solidaritaetszuschlag
+
 D = Decimal
 CENT = D('0.01')
 PERSONEN = ('ich', 'ehefrau')
+
+# ── Sozialversicherung (Rechengrößen 2026, monatlich) ──
+KV_ALLGEMEIN_PCT = D('14.6')
+KV_BBG_MONAT = D('5812.50')            # Beitragsbemessungsgrenze KV/PV 2026
+VERSORGUNG_FREIBETRAG_MONAT = D('197.75')   # 1/20 der Bezugsgröße 2026 (§ 226 Abs. 2 SGB V)
+WERBUNGSKOSTEN_RENTE = D(102)          # § 9a Nr. 3 EStG, je Person mit Renteneinkünften
+SONDERAUSGABEN_PAUSCH = D(36)          # § 10c EStG, je Person
+ABGELTUNG_PCT = D(25)
 
 
 def _cent(x: D) -> D:
@@ -33,6 +52,10 @@ def _monatserster(d: date) -> date:
 def _monate_zwischen(von: date, bis: date) -> int:
     """Ganze Kalendermonate von Monat `von` bis Monat `bis` (Tage egal)."""
     return (bis.year - von.year) * 12 + bis.month - von.month
+
+
+def _lebensjahre(geburt: date, stichtag: date) -> int:
+    return stichtag.year - geburt.year - ((stichtag.month, stichtag.day) < (geburt.month, geburt.day))
 
 
 def regelaltersgrenze(geburtsjahr: int) -> tuple[int, int]:
@@ -68,11 +91,70 @@ def barwert_monatsrente(rente: D, zins_pa: D, monate: int) -> D:
     return _cent(rente * (1 - (1 + r) ** -monate) / r)
 
 
+# ── Steuerliche Behandlung ───────────────────────────────────────────────────
+
+def besteuerungsanteil(beginn_jahr: int) -> D:
+    """Besteuerungsanteil der Basisversorgung in % (§ 22 Nr. 1 S. 3 a aa EStG,
+    seit dem Wachstumschancengesetz +0,5 Punkte je Jahrgang ab 2023)."""
+    if beginn_jahr <= 2005:
+        return D(50)
+    if beginn_jahr <= 2020:
+        return D(50 + 2 * (beginn_jahr - 2005))
+    if beginn_jahr <= 2022:
+        return D(80 + (beginn_jahr - 2020))
+    return min(D(100), D('82.5') + D('0.5') * (beginn_jahr - 2023))
+
+
+# Ertragsanteil privater Leibrenten (§ 22 Nr. 1 S. 3 a bb EStG):
+# (ab vollendetem Lebensjahr, Ertragsanteil %) — aufsteigend
+_ERTRAGSANTEIL = [
+    (0, 59), (2, 58), (4, 57), (6, 56), (9, 55), (11, 54), (13, 53), (15, 52), (17, 51),
+    (19, 50), (21, 49), (23, 48), (25, 47), (27, 46), (28, 45), (30, 44), (32, 43),
+    (33, 42), (35, 41), (36, 40), (38, 39), (39, 38), (41, 37), (42, 36), (43, 35),
+    (45, 34), (46, 33), (48, 32), (49, 31), (50, 30), (51, 29), (53, 28), (54, 27),
+    (55, 26), (57, 25), (58, 24), (59, 23), (60, 22), (62, 21), (63, 20), (64, 19),
+    (65, 18), (67, 17), (68, 16), (69, 15), (71, 14), (72, 13), (74, 12), (75, 11),
+    (76, 10), (78, 9), (80, 8), (81, 7), (83, 6), (85, 5), (88, 4), (92, 3), (94, 2), (97, 1),
+]
+
+
+def ertragsanteil(alter: int) -> D:
+    wert = 59
+    for ab, pct in _ERTRAGSANTEIL:
+        if alter >= ab:
+            wert = pct
+    return D(wert)
+
+
+STEUERART_STANDARD = {
+    'gesetzlich': 'kohorte', 'basis': 'kohorte', 'betrieblich': 'voll',
+    'privat': 'ertragsanteil', 'sonstige': 'keine',
+}
+KAPITAL_STEUERART_STANDARD = {
+    'betrieblich': 'fuenftel', 'privat': 'halbeinkuenfte', 'gesetzlich': 'keine',
+    'basis': 'keine', 'sonstige': 'keine',
+}
+# 'heute': Betrag in heutiger Kaufkraft (z. B. DRV-Renteninfo ohne Anpassungen) —
+# wächst bis zum Beginn mit der Inflation. 'nominal': fester Euro-Betrag zum Beginn.
+WERTBASIS_STANDARD = {
+    'gesetzlich': 'heute', 'basis': 'heute', 'betrieblich': 'nominal',
+    'privat': 'nominal', 'sonstige': 'heute',
+}
+KV_ART_STANDARD = {
+    'gesetzlich': 'rente', 'betrieblich': 'versorgung', 'basis': 'keine',
+    'privat': 'keine', 'sonstige': 'keine',
+}
+
+
+# ── Eingaben ─────────────────────────────────────────────────────────────────
+
 @dataclass
 class Person:
     geburtsdatum: date
     eintritt_jahre: Optional[int] = None    # None → Regelaltersgrenze
     eintritt_monate: int = 0
+    kv_status: str = 'kvdr'                 # kvdr | freiwillig | privat
+    kv_beitrag_privat: D = D(0)             # PKV-Beitrag mtl. in heutigen Euro
 
     @property
     def eintrittsalter(self) -> tuple[int, int]:
@@ -97,6 +179,37 @@ class Baustein:
     beginn: Optional[date] = None        # None → Rentenbeginn der Person
     ende: Optional[date] = None          # letzter Zahlmonat (befristete Renten)
     dynamik_pct: D = D(0)                # jährliche Steigerung ab Beginn
+    steuerart: Optional[str] = None      # None → Standard der Schicht
+    kv_art: Optional[str] = None         # None → Standard der Schicht
+    eingezahlte_beitraege: D = D(0)      # für Ertragsermittlung bei Kapital-LV
+    wertbasis: Optional[str] = None      # None → Standard der Schicht ('heute' | 'nominal')
+
+    @property
+    def basis(self) -> str:
+        if self.auszahlung == 'kapital':
+            return 'nominal'
+        return self.wertbasis or WERTBASIS_STANDARD.get(self.schicht, 'nominal')
+
+    @property
+    def steuer(self) -> str:
+        if self.steuerart:
+            return self.steuerart
+        tabelle = KAPITAL_STEUERART_STANDARD if self.auszahlung == 'kapital' else STEUERART_STANDARD
+        return tabelle.get(self.schicht, 'keine')
+
+    @property
+    def kv(self) -> str:
+        return self.kv_art or KV_ART_STANDARD.get(self.schicht, 'keine')
+
+
+@dataclass
+class Annahmen:
+    inflation_pct: D = D(0)
+    zins_pct: D = D(0)                   # nominaler Zins auf Rücklagen
+    kv_zusatz_pct: D = D('2.9')          # durchschnittl. Zusatzbeitrag
+    pv_satz_pct: D = D('3.6')
+    kirchensteuer_pct: D = D(0)
+    netto: bool = True                   # False → reine Brutto-Rechnung (Phase A)
 
 
 @dataclass
@@ -109,6 +222,8 @@ class Prognose:
     hinweise: list = field(default_factory=list)
 
 
+# ── Bausteine im Zeitverlauf ─────────────────────────────────────────────────
+
 def _start(b: Baustein, personen: dict[str, Person]) -> Optional[date]:
     if b.beginn:
         return _monatserster(b.beginn)
@@ -117,7 +232,7 @@ def _start(b: Baustein, personen: dict[str, Person]) -> Optional[date]:
 
 
 def monatsbetrag(b: Baustein, start: date, monat: date) -> D:
-    """Rente eines Bausteins im Kalendermonat `monat` (Monatserster)."""
+    """Nominale Rente eines Bausteins im Kalendermonat `monat` (Monatserster)."""
     if b.auszahlung != 'rente' or monat < start:
         return D(0)
     if b.ende and monat > _monatserster(b.ende):
@@ -126,20 +241,87 @@ def monatsbetrag(b: Baustein, start: date, monat: date) -> D:
     return D(b.rente_monatlich) * (1 + D(b.dynamik_pct) / 100) ** jahre
 
 
+def rentenfreibetrag(b: Baustein, start: date) -> D:
+    """Nominaler steuerfreier Jahresbetrag (§ 22 EStG): (100 % − Besteuerungsanteil)
+    der Jahresrente des ersten vollen Kalenderjahres nach Rentenbeginn — danach fest."""
+    folgejahr = start.year + 1
+    jahresrente = sum((monatsbetrag(b, start, date(folgejahr, m, 1)) for m in range(1, 13)), D(0))
+    return jahresrente * (100 - besteuerungsanteil(start.year)) / 100
+
+
+def steuerpflichtig_monat(b: Baustein, start: date, monat: date, nominal: D, freibetrag: D,
+                          alter_bei_start: int) -> D:
+    """Steuerpflichtiger Teil einer nominalen Monatsrente."""
+    art = b.steuer
+    if art == 'voll':
+        return nominal
+    if art == 'ertragsanteil':
+        return nominal * ertragsanteil(alter_bei_start) / 100
+    if art == 'kohorte':
+        if monat.year == start.year:
+            return nominal * besteuerungsanteil(start.year) / 100
+        return max(D(0), nominal - freibetrag / 12)
+    return D(0)
+
+
+def kv_monat(person: Person, rente: D, versorgung: D, sonstige: D, a: Annahmen) -> D:
+    """KV-/PV-Beitrag einer Person im Monat (heutige Euro).
+
+    rente      — gesetzliche Rente (Träger zahlt die Hälfte des KV-Beitrags)
+    versorgung — Versorgungsbezüge (bAV, Versorgungswerk): voller Beitrag
+    sonstige   — übrige Einnahmen (nur bei freiwillig Versicherten beitragspflichtig)
+    """
+    kv_voll = KV_ALLGEMEIN_PCT + a.kv_zusatz_pct
+    pv = a.pv_satz_pct
+    if person.kv_status == 'privat':
+        if person.kv_beitrag_privat <= 0:
+            return D(0)
+        zuschuss = min(rente * kv_voll / 2 / 100, person.kv_beitrag_privat / 2)
+        return person.kv_beitrag_privat - zuschuss
+
+    rente_b = min(rente, KV_BBG_MONAT)
+    rest = KV_BBG_MONAT - rente_b
+    if person.kv_status == 'freiwillig':
+        uebrige = min(versorgung + sonstige, rest)
+        return rente_b * (kv_voll / 2 + pv) / 100 + uebrige * (kv_voll + pv) / 100
+
+    # Pflichtversichert in der KVdR: Freibetrag (KV) bzw. Freigrenze (PV) für Versorgungsbezüge
+    vers_kv = min(max(D(0), versorgung - VERSORGUNG_FREIBETRAG_MONAT), rest)
+    vers_pv = min(versorgung, rest) if versorgung > VERSORGUNG_FREIBETRAG_MONAT else D(0)
+    return (rente_b * (kv_voll / 2 + pv) + vers_kv * kv_voll + vers_pv * pv) / 100
+
+
+def _einkommensteuer(zve: D, jahr: int, splitting: bool, kist_pct: D) -> D:
+    est = est_tarif(max(D(0), zve), jahr, splitting)
+    return est + solidaritaetszuschlag(est, jahr, splitting) + est * kist_pct / 100
+
+
+# ── Prognose ─────────────────────────────────────────────────────────────────
+
 def prognose(
     personen: dict[str, Optional[Person]],
     bausteine: list[Baustein],
     bedarf_monatlich: D,
     planungsende_alter: int,
-    zins_pct: D,
+    annahmen: Annahmen,
     heute: date,
 ) -> Prognose:
     erg = Prognose()
+    a = annahmen
     personen = {k: v for k, v in personen.items() if v is not None}
     ich = personen.get('ich')
     if ich is None:
-        erg.hinweise.append('Bitte zuerst dein Geburtsdatum in den Einstellungen eintragen.')
+        erg.hinweise.append('Bitte zuerst dein Geburtsdatum in den Eckdaten eintragen.')
         return erg
+
+    splitting = 'ehefrau' in personen
+    tarifjahr = heute.year
+    heute_monat = _monatserster(heute)
+    inflation = 1 + D(a.inflation_pct) / 100
+
+    def deflator(monat: date) -> D:
+        k = _monate_zwischen(heute_monat, monat)
+        return inflation ** (D(k) / 12) if k else D(1)
 
     for key, p in personen.items():
         jahre, monate = p.eintrittsalter
@@ -164,14 +346,7 @@ def prognose(
                 f'„{b.bezeichnung}“ hat keinen Beginn: Geburtsdatum der Ehefrau oder Beginn des Bausteins fehlt.')
             continue
         starts[b.id] = s
-        if b.auszahlung == 'kapital':
-            erg.kapitalauszahlungen.append({
-                'baustein_id': b.id, 'bezeichnung': b.bezeichnung, 'person': b.person,
-                'datum': s, 'betrag': _cent(D(b.kapital_betrag)),
-            })
-            erg.ereignisse.append({'datum': s, 'titel': f'Kapitalauszahlung {b.bezeichnung}',
-                                   'art': 'kapital', 'person': b.person, 'betrag': _cent(D(b.kapital_betrag))})
-        else:
+        if b.auszahlung == 'rente':
             p = personen.get(b.person)
             if b.beginn and (p is None or s != p.rentenbeginn):
                 erg.ereignisse.append({'datum': s, 'titel': f'Beginn {b.bezeichnung}', 'art': 'beginn',
@@ -179,52 +354,183 @@ def prognose(
             if b.ende:
                 erg.ereignisse.append({'datum': _monatserster(b.ende), 'titel': f'Ende {b.bezeichnung}',
                                        'art': 'ende', 'person': b.person})
-    erg.ereignisse.sort(key=lambda e: e['datum'])
 
-    renten = [b for b in bausteine if b.auszahlung == 'rente' and b.id in starts]
+    # Beträge in heutiger Kaufkraft auf den nominalen Anfangsbetrag zum Beginn hochrechnen
+    renten = [
+        replace(b, rente_monatlich=D(b.rente_monatlich) * deflator(starts[b.id]))
+        if b.basis == 'heute' else b
+        for b in bausteine if b.auszahlung == 'rente' and b.id in starts
+    ]
+    kapitale = [b for b in bausteine if b.auszahlung == 'kapital' and b.id in starts]
+    freibetraege = {b.id: rentenfreibetrag(b, starts[b.id]) for b in renten if b.steuer == 'kohorte'}
+
+    def alter_bei(b: Baustein) -> int:
+        p = personen.get(b.person)
+        return _lebensjahre(p.geburtsdatum, starts[b.id]) if p else 65
+
+    alter_start = {b.id: alter_bei(b) for b in renten}
     bedarf = D(bedarf_monatlich or 0)
     erster_ruhestand = min(p.rentenbeginn for p in personen.values())
     voll_ruhestand = max(p.rentenbeginn for p in personen.values())
     ende_planung = _add_months(_monatserster(ich.geburtsdatum), planungsende_alter * 12)
+    kist = D(a.kirchensteuer_pct)
 
-    # Jahreszeilen: Ø-Monatswerte je Kalenderjahr (Teiljahre zählen anteilig)
+    # Kapitalauszahlungen: Betrag real, Steuer je nach Art — die Einkommensteuer-
+    # wirkung hängt vom übrigen Einkommen des Jahres ab und wird dort ergänzt.
+    kapital_im_jahr: dict[int, list] = {}
+    for b in kapitale:
+        s = starts[b.id]
+        f = deflator(s)
+        brutto_real = D(b.kapital_betrag) / f
+        ertrag_real = max(D(0), D(b.kapital_betrag) - D(b.eingezahlte_beitraege)) / f
+        eintrag = {'baustein': b, 'datum': s, 'brutto_nominal': _cent(D(b.kapital_betrag)),
+                   'brutto_real': brutto_real, 'ertrag_real': ertrag_real, 'steuer_real': D(0)}
+        kapital_im_jahr.setdefault(s.year, []).append(eintrag)
+
+    luecke_monat: dict[date, D] = {}
     for jahr in range(heute.year, ende_planung.year + 1):
         quellen = {b.id: D(0) for b in renten}
-        bedarf_jahr = D(0)
+        brutto_monate: list[D] = []
+        brutto = kv_summe = bedarf_jahr = D(0)
+        stpfl = {k: D(0) for k in personen}
+        sonst_kv = {k: D(0) for k in personen}
+        f_mitte = deflator(date(jahr, 7, 1))
         for m in range(1, 13):
             monat = date(jahr, m, 1)
+            f = deflator(monat)
+            brutto_vorher = brutto
+            rente_kv = {k: D(0) for k in personen}
+            vers_kv = {k: D(0) for k in personen}
+            sonst_m = {k: D(0) for k in personen}
             for b in renten:
-                quellen[b.id] += monatsbetrag(b, starts[b.id], monat)
+                nominal = monatsbetrag(b, starts[b.id], monat)
+                if not nominal:
+                    continue
+                real = nominal / f
+                quellen[b.id] += real
+                brutto += real
+                if b.person in personen:
+                    stpfl[b.person] += steuerpflichtig_monat(
+                        b, starts[b.id], monat, nominal, freibetraege.get(b.id, D(0)), alter_start[b.id]) / f
+                    {'rente': rente_kv, 'versorgung': vers_kv}.get(b.kv, sonst_m)[b.person] += real
+            # bAV-Kapital: 1/120 je Monat über zehn Jahre als Versorgungsbezug (§ 229 SGB V)
+            for liste in kapital_im_jahr.values():
+                for k_ in liste:
+                    b = k_['baustein']
+                    if b.kv == 'versorgung' and b.person in personen \
+                            and 0 <= _monate_zwischen(k_['datum'], monat) < 120:
+                        vers_kv[b.person] += k_['brutto_real'] / 120
+            if a.netto:
+                for key, p in personen.items():
+                    aktiv = monat >= p.rentenbeginn or rente_kv[key] or vers_kv[key] or sonst_m[key]
+                    if aktiv:
+                        kv_summe += kv_monat(p, rente_kv[key], vers_kv[key], sonst_m[key], a)
+            brutto_monate.append(brutto - brutto_vorher)
             if monat >= erster_ruhestand:
                 bedarf_jahr += bedarf
-        quellen = {k: _cent(v / 12) for k, v in quellen.items()}
-        summe = sum(quellen.values(), D(0))
-        bedarf_avg = _cent(bedarf_jahr / 12)
+
+        steuer = kapital_steuer = D(0)
+        if a.netto:
+            einkuenfte = sum((max(D(0), v - WERBUNGSKOSTEN_RENTE) for v in stpfl.values() if v > 0), D(0))
+            abzuege = SONDERAUSGABEN_PAUSCH * len(personen) + kv_summe
+            zve = einkuenfte - abzuege
+            steuer = _einkommensteuer(zve, tarifjahr, splitting, kist) if einkuenfte > 0 else D(0)
+            for k_ in kapital_im_jahr.get(jahr, []):
+                art = k_['baustein'].steuer
+                if art == 'abgeltung':
+                    # 25 % + Soli + KiSt (Sparerpauschbetrag bleibt außen vor)
+                    est = k_['ertrag_real'] * ABGELTUNG_PCT / 100
+                    k_['steuer_real'] = est * (1 + D('0.055') + kist / 100)
+                elif art in ('halbeinkuenfte', 'fuenftel'):
+                    basis = _einkommensteuer(zve, tarifjahr, splitting, kist)
+                    if art == 'halbeinkuenfte':
+                        mit = _einkommensteuer(zve + k_['ertrag_real'] / 2, tarifjahr, splitting, kist)
+                        k_['steuer_real'] = max(D(0), mit - basis)
+                    else:
+                        mit = _einkommensteuer(zve + k_['brutto_real'] / 5, tarifjahr, splitting, kist)
+                        k_['steuer_real'] = max(D(0), (mit - basis) * 5)
+                kapital_steuer += k_['steuer_real']
+
+        # Monatliche Lücke: Abzüge des Jahres anteilig zum Monatsbrutto verteilt
+        netto_quote = (brutto - steuer - kv_summe) / brutto if brutto else D(1)
+        for m, bm in enumerate(brutto_monate, start=1):
+            monat = date(jahr, m, 1)
+            if monat >= erster_ruhestand:
+                luecke_monat[monat] = max(D(0), bedarf - bm * netto_quote)
+
+        brutto_m = _cent(brutto / 12)
+        steuer_m = _cent(steuer / 12)
+        kv_m = _cent(kv_summe / 12)
+        netto_m = brutto_m - steuer_m - kv_m
+        bedarf_m = _cent(bedarf_jahr / 12)
         erg.jahre.append({
             'jahr': jahr,
             'alter': {k: jahr - p.geburtsdatum.year for k, p in personen.items()},
-            'quellen': quellen,
-            'summe': summe,
-            'bedarf': bedarf_avg,
-            'luecke': max(D(0), bedarf_avg - summe),
+            'quellen': {k: _cent(v / 12) for k, v in quellen.items()},
+            'summe': brutto_m,
+            'steuer': steuer_m,
+            'kv': kv_m,
+            'netto': netto_m,
+            'bedarf': bedarf_m,
+            'luecke': max(D(0), bedarf_m - netto_m),
+            'faktor': _cent(f_mitte * 100) / 100,   # real → nominal (Jahresmitte)
+            'erwerbsphase': date(jahr, 12, 1) < voll_ruhestand,
         })
 
-    # Kennzahlen ab dem Monat, in dem alle (erfassten) Personen in Rente sind
-    einkommen = _cent(sum((monatsbetrag(b, starts[b.id], voll_ruhestand) for b in renten), D(0)))
-    luecke = max(D(0), bedarf - einkommen)
+    for liste in kapital_im_jahr.values():
+        for k_ in liste:
+            b = k_['baustein']
+            netto_real = k_['brutto_real'] - k_['steuer_real']
+            erg.kapitalauszahlungen.append({
+                'baustein_id': b.id, 'bezeichnung': b.bezeichnung, 'person': b.person,
+                'datum': k_['datum'], 'betrag': k_['brutto_nominal'],
+                'brutto_real': _cent(k_['brutto_real']), 'steuer_real': _cent(k_['steuer_real']),
+                'netto_real': _cent(netto_real),
+            })
+            erg.ereignisse.append({'datum': k_['datum'], 'titel': f'Kapitalauszahlung {b.bezeichnung}',
+                                   'art': 'kapital', 'person': b.person, 'betrag': k_['brutto_nominal']})
+    erg.kapitalauszahlungen.sort(key=lambda k_: k_['datum'])
+    erg.ereignisse.sort(key=lambda e: e['datum'])
+
+    # Kennzahlen: erstes volles Kalenderjahr, in dem alle Personen in Rente sind
+    kenn_jahr = voll_ruhestand.year + (voll_ruhestand.month > 1)
+    zeile = next((z for z in erg.jahre if z['jahr'] == kenn_jahr), erg.jahre[-1] if erg.jahre else None)
+    if zeile is None:
+        return erg
+
+    # Kapitalbedarf: Barwert aller künftigen Monatslücken ab vollem Ruhestand,
+    # abgezinst mit dem Realzins (nominaler Zins abzüglich Inflation)
+    real_zins = (1 + D(a.zins_pct) / 100) / inflation - 1
+    r = real_zins / 12
+    kapitalbedarf = D(0)
     laufzeit = max(0, _monate_zwischen(voll_ruhestand, ende_planung))
-    kapitalbedarf = barwert_monatsrente(luecke, D(zins_pct) / 100, laufzeit)
-    kapital_verfuegbar = sum((k['betrag'] for k in erg.kapitalauszahlungen), D(0))
+    monat = voll_ruhestand
+    for k in range(laufzeit):
+        l = luecke_monat.get(monat, D(0))
+        if l:
+            kapitalbedarf += l / (1 + r) ** (k + 1)
+        monat = _add_months(monat, 1)
+    kapitalbedarf = _cent(kapitalbedarf)
+    kapital_netto = sum((k_['netto_real'] for k_ in erg.kapitalauszahlungen), D(0))
+
+    netto = zeile['netto'] if a.netto else zeile['summe']
     erg.kennzahlen = {
         'stichtag': voll_ruhestand,
-        'einkommen_monatlich': einkommen,
+        'jahr': zeile['jahr'],
+        'brutto_monatlich': zeile['summe'],
+        'brutto_nominal_monatlich': _cent(zeile['summe'] * zeile['faktor']),
+        'steuer_monatlich': zeile['steuer'],
+        'kv_monatlich': zeile['kv'],
+        'netto_monatlich': netto,
+        'einkommen_monatlich': netto,
         'bedarf_monatlich': _cent(bedarf),
-        'luecke_monatlich': _cent(luecke),
-        'ueberschuss_monatlich': _cent(max(D(0), einkommen - bedarf)),
-        'deckungsquote_pct': _cent(einkommen / bedarf * 100) if bedarf > 0 else None,
+        'luecke_monatlich': _cent(max(D(0), bedarf - netto)),
+        'ueberschuss_monatlich': _cent(max(D(0), netto - bedarf)),
+        'deckungsquote_pct': _cent(netto / bedarf * 100) if bedarf > 0 else None,
         'laufzeit_monate': laufzeit,
+        'realzins_pct': _cent(real_zins * 100),
         'kapitalbedarf': kapitalbedarf,
-        'kapital_aus_auszahlungen': _cent(kapital_verfuegbar),
-        'kapital_restbedarf': _cent(max(D(0), kapitalbedarf - kapital_verfuegbar)),
+        'kapital_aus_auszahlungen': _cent(kapital_netto),
+        'kapital_restbedarf': _cent(max(D(0), kapitalbedarf - kapital_netto)),
     }
     return erg

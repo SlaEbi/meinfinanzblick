@@ -969,6 +969,9 @@ class HausverbrauchResponse(HausverbrauchBase):
 RentenPerson = Literal['ich', 'ehefrau']
 RentenSchicht = Literal['gesetzlich', 'basis', 'betrieblich', 'privat', 'sonstige']
 RentenAuszahlung = Literal['rente', 'kapital']
+RentenSteuerart = Literal['kohorte', 'voll', 'ertragsanteil', 'keine', 'halbeinkuenfte', 'abgeltung', 'fuenftel']
+RentenKvArt = Literal['rente', 'versorgung', 'keine']
+KvStatus = Literal['kvdr', 'freiwillig', 'privat']
 
 
 class RentenEinstellungenBase(BaseModel):
@@ -981,6 +984,14 @@ class RentenEinstellungenBase(BaseModel):
     bedarf_monatlich: float = Field(default=0, ge=0)
     planungsende_alter: int = Field(default=95, ge=60, le=110)
     entnahme_zins_pct: float = Field(default=2, ge=-5, le=15)
+    inflation_pct: float = Field(default=2, ge=-2, le=15)
+    kv_zusatz_pct: float = Field(default=2.9, ge=0, le=10)
+    pv_satz_pct: float = Field(default=3.6, ge=0, le=10)
+    kirchensteuer_pct: float = Field(default=0, ge=0, le=9)
+    kv_status_ich: KvStatus = 'kvdr'
+    kv_status_ehefrau: KvStatus = 'kvdr'
+    kv_beitrag_privat_ich: float = Field(default=0, ge=0)
+    kv_beitrag_privat_ehefrau: float = Field(default=0, ge=0)
 
 
 class RentenEinstellungenResponse(RentenEinstellungenBase):
@@ -1001,6 +1012,10 @@ class RentenbausteinBase(BaseModel):
     beginn: Optional[date] = None
     ende: Optional[date] = None
     dynamik_pct: float = Field(default=0, ge=-10, le=20)
+    steuerart: Optional[RentenSteuerart] = None
+    kv_art: Optional[RentenKvArt] = None
+    wertbasis: Optional[Literal['heute', 'nominal']] = None
+    eingezahlte_beitraege: float = Field(default=0, ge=0)
     stand_datum: Optional[date] = None
     notiz: Optional[str] = None
 

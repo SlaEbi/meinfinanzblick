@@ -3333,13 +3333,13 @@ body.demo-mode #backup-zip-link {
 }
 .hv-canvas-wrap { height: 300px; }
 
-.hv-switch {
+.hv-switch, .rp-switch {
   display: inline-flex;
   border: 1px solid var(--ink-wash);
   border-radius: var(--radius);
   overflow: hidden;
 }
-.hv-switch-btn {
+.hv-switch-btn, .rp-switch-btn {
   background: transparent;
   border: none;
   color: var(--wash-grey);
@@ -3350,10 +3350,10 @@ body.demo-mode #backup-zip-link {
   cursor: pointer;
   transition: color 200ms ease-out, background-color 200ms ease-out;
 }
-.hv-switch-btn + .hv-switch-btn { border-left: 1px solid var(--ink-wash); }
-.hv-switch-btn:hover { color: var(--ink-black); }
-.hv-switch-btn.active { background: var(--seal-red); color: var(--surface); }
-.hv-switch-btn:focus-visible { outline: 2px solid var(--seal-red); outline-offset: -2px; }
+.hv-switch-btn + .hv-switch-btn, .rp-switch-btn + .rp-switch-btn { border-left: 1px solid var(--ink-wash); }
+.hv-switch-btn:hover, .rp-switch-btn:hover { color: var(--ink-black); }
+.hv-switch-btn.active, .rp-switch-btn.active { background: var(--seal-red); color: var(--surface); }
+.hv-switch-btn:focus-visible, .rp-switch-btn:focus-visible { outline: 2px solid var(--seal-red); outline-offset: -2px; }
 
 .hv-einheit { font-size: var(--text-sm); font-weight: 400; color: var(--wash-grey); }
 .hv-schnitt { display: block; margin-top: 2px; }
@@ -3371,6 +3371,13 @@ body.demo-mode #backup-zip-link {
 .rp-actions { display: flex; gap: var(--space-3); flex-wrap: wrap; }
 .rp-grid { grid-template-columns: minmax(0, 7fr) minmax(0, 3fr); }
 .rp-canvas-wrap { height: 320px; }
+.rp-chart-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+}
 
 .rp-hinweis {
   border: 1px solid var(--ink-wash);

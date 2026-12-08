@@ -18,8 +18,7 @@ router = APIRouter(prefix='/rente', tags=['Rente'])
 def _einstellungen(db: Session) -> RentenEinstellungen:
     obj = db.get(RentenEinstellungen, 1)
     if obj is None:
-        obj = RentenEinstellungen(id=1, bedarf_monatlich=0, planungsende_alter=95, entnahme_zins_pct=2,
-                                  eintritt_monate_ich=0, eintritt_monate_ehefrau=0)
+        obj = RentenEinstellungen(id=1, **RentenEinstellungenBase().model_dump())
         db.add(obj)
         db.commit()
         db.refresh(obj)
@@ -94,9 +93,11 @@ def berechne_prognose(req: RentenPrognoseRequest):
     """Zustandslose Berechnung aus übergebenen Einstellungen + Bausteinen."""
     e = req.einstellungen
     personen = {
-        'ich': svc.Person(e.geburtsdatum_ich, e.eintritt_jahre_ich, e.eintritt_monate_ich)
+        'ich': svc.Person(e.geburtsdatum_ich, e.eintritt_jahre_ich, e.eintritt_monate_ich,
+                          e.kv_status_ich, _d(e.kv_beitrag_privat_ich))
         if e.geburtsdatum_ich else None,
-        'ehefrau': svc.Person(e.geburtsdatum_ehefrau, e.eintritt_jahre_ehefrau, e.eintritt_monate_ehefrau)
+        'ehefrau': svc.Person(e.geburtsdatum_ehefrau, e.eintritt_jahre_ehefrau, e.eintritt_monate_ehefrau,
+                              e.kv_status_ehefrau, _d(e.kv_beitrag_privat_ehefrau))
         if e.geburtsdatum_ehefrau else None,
     }
     bausteine = [
@@ -104,12 +105,18 @@ def berechne_prognose(req: RentenPrognoseRequest):
             id=b.id, bezeichnung=b.bezeichnung, person=b.person, schicht=b.schicht,
             auszahlung=b.auszahlung, rente_monatlich=_d(b.rente_monatlich),
             kapital_betrag=_d(b.kapital_betrag), beginn=b.beginn, ende=b.ende,
-            dynamik_pct=_d(b.dynamik_pct),
+            dynamik_pct=_d(b.dynamik_pct), steuerart=b.steuerart, kv_art=b.kv_art,
+            eingezahlte_beitraege=_d(b.eingezahlte_beitraege), wertbasis=b.wertbasis,
         )
         for b in req.bausteine
     ]
+    annahmen = svc.Annahmen(
+        inflation_pct=_d(e.inflation_pct), zins_pct=_d(e.entnahme_zins_pct),
+        kv_zusatz_pct=_d(e.kv_zusatz_pct), pv_satz_pct=_d(e.pv_satz_pct),
+        kirchensteuer_pct=_d(e.kirchensteuer_pct),
+    )
     p = svc.prognose(personen, bausteine, _d(e.bedarf_monatlich), e.planungsende_alter,
-                     _d(e.entnahme_zins_pct), date.today())
+                     annahmen, date.today())
     return {
         'personen': p.personen,
         'jahre': p.jahre,

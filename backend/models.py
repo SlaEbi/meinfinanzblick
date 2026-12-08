@@ -496,6 +496,14 @@ class RentenEinstellungen(Base):
     bedarf_monatlich = Column(Numeric, default=0)   # Brutto-Bedarf in heutigen Euro
     planungsende_alter = Column(Integer, default=95)
     entnahme_zins_pct = Column(Numeric, default=2)
+    inflation_pct = Column(Numeric, default=2)
+    kv_zusatz_pct = Column(Numeric, default=2.9)
+    pv_satz_pct = Column(Numeric, default=3.6)
+    kirchensteuer_pct = Column(Numeric, default=0)
+    kv_status_ich = Column(String, default='kvdr')          # kvdr | freiwillig | privat
+    kv_status_ehefrau = Column(String, default='kvdr')
+    kv_beitrag_privat_ich = Column(Numeric, default=0)
+    kv_beitrag_privat_ehefrau = Column(Numeric, default=0)
     aktualisiert_am = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
 
@@ -516,6 +524,10 @@ class Rentenbaustein(Base):
     beginn = Column(Date)          # leer → Rentenbeginn der Person
     ende = Column(Date)            # nur bei befristeten Renten
     dynamik_pct = Column(Numeric, default=0)
+    steuerart = Column(String)      # leer → Standard der Schicht
+    kv_art = Column(String)         # leer → Standard der Schicht
+    wertbasis = Column(String)      # heute | nominal, leer → Standard der Schicht
+    eingezahlte_beitraege = Column(Numeric, default=0)
     stand_datum = Column(Date)     # Datum der Renteninfo / Standmitteilung
     notiz = Column(String)
     aktualisiert_am = Column(DateTime, default=lambda: datetime.now(timezone.utc))
