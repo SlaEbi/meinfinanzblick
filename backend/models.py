@@ -508,6 +508,13 @@ class RentenEinstellungen(Base):
     sparrate_monatlich = Column(Numeric, default=0)    # bis zum Rentenbeginn, heutige Euro
     rendite_pess_pct = Column(Numeric, default=1)
     rendite_opt_pct = Column(Numeric, default=5)
+    erwerbseinkommen_ich = Column(Numeric, default=0)       # netto mtl., für Hinterbliebenen-Rechnung
+    erwerbseinkommen_ehefrau = Column(Numeric, default=0)
+    hinterbliebene_bedarf_pct = Column(Numeric, default=75)
+    risikoleben_ich = Column(Numeric, default=0)            # Todesfallsumme, wenn ich sterbe
+    risikoleben_ich_bis = Column(Date)
+    risikoleben_ehefrau = Column(Numeric, default=0)
+    risikoleben_ehefrau_bis = Column(Date)
     aktualisiert_am = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
 
@@ -534,6 +541,9 @@ class Rentenbaustein(Base):
     eingezahlte_beitraege = Column(Numeric, default=0)
     rente_bisher_monatlich = Column(Numeric)   # bereits erreichte Anwartschaft (DRV)
     kapital_alternativ = Column(Numeric)       # Kapitalwahlrecht: Betrag statt Rente
+    em_rente_monatlich = Column(Numeric)       # Erwerbsminderungsrente laut Renteninfo
+    hinterbliebenen_pct = Column(Numeric)      # Hinterbliebenenrente in % (bAV, privat)
+    todesfall_kapital = Column(Numeric)        # Todesfallleistung vor Auszahlung
     stand_datum = Column(Date)     # Datum der Renteninfo / Standmitteilung
     notiz = Column(String)
     aktualisiert_am = Column(DateTime, default=lambda: datetime.now(timezone.utc))

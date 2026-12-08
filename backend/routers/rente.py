@@ -12,6 +12,7 @@ from ..schemas import (
 )
 from ..services import rente as svc
 from ..services import rente_szenarien as sz
+from ..services import rente_hinterbliebene as hb
 
 router = APIRouter(prefix='/rente', tags=['Rente'])
 
@@ -89,10 +90,8 @@ def _d(x) -> Decimal:
     return Decimal(str(x or 0))
 
 
-@router.post('/prognose')
-def berechne_prognose(req: RentenPrognoseRequest):
-    """Zustandslose Berechnung aus übergebenen Einstellungen + Bausteinen."""
-    e = req.einstellungen
+def rahmen_aus(e: RentenEinstellungenBase, bausteine_in: list[RentenbausteinResponse]) -> sz.Rahmen:
+    """Schema-Daten → Rechen-Rahmen (auch vom Notfall-PDF genutzt)."""
     personen = {
         'ich': svc.Person(e.geburtsdatum_ich, e.eintritt_jahre_ich, e.eintritt_monate_ich,
                           e.kv_status_ich, _d(e.kv_beitrag_privat_ich))
@@ -109,30 +108,59 @@ def berechne_prognose(req: RentenPrognoseRequest):
             dynamik_pct=_d(b.dynamik_pct), steuerart=b.steuerart, kv_art=b.kv_art,
             eingezahlte_beitraege=_d(b.eingezahlte_beitraege), wertbasis=b.wertbasis,
             rente_bisher_monatlich=_d(b.rente_bisher_monatlich), kapital_alternativ=_d(b.kapital_alternativ),
+            em_rente_monatlich=_d(b.em_rente_monatlich), hinterbliebenen_pct=_d(b.hinterbliebenen_pct),
+            todesfall_kapital=_d(b.todesfall_kapital),
         )
-        for b in req.bausteine
+        for b in bausteine_in
     ]
     annahmen = svc.Annahmen(
         inflation_pct=_d(e.inflation_pct), zins_pct=_d(e.entnahme_zins_pct),
         kv_zusatz_pct=_d(e.kv_zusatz_pct), pv_satz_pct=_d(e.pv_satz_pct),
         kirchensteuer_pct=_d(e.kirchensteuer_pct),
     )
-    rahmen = sz.Rahmen(
+    return sz.Rahmen(
         personen=personen, bausteine=bausteine, bedarf=_d(e.bedarf_monatlich),
         planungsende_alter=e.planungsende_alter, annahmen=annahmen, heute=date.today(),
         start_vermoegen=_d(e.start_vermoegen), sparrate=_d(e.sparrate_monatlich),
         rendite_pess_pct=_d(e.rendite_pess_pct), rendite_opt_pct=_d(e.rendite_opt_pct),
     )
+
+
+def hinterbliebene_aus(e: RentenEinstellungenBase, rahmen: sz.Rahmen) -> dict:
+    return hb.hinterbliebenen_uebersicht(
+        rahmen,
+        erwerbseinkommen={'ich': _d(e.erwerbseinkommen_ich), 'ehefrau': _d(e.erwerbseinkommen_ehefrau)},
+        risikoleben={'ich': _d(e.risikoleben_ich), 'ich_bis': e.risikoleben_ich_bis,
+                     'ehefrau': _d(e.risikoleben_ehefrau), 'ehefrau_bis': e.risikoleben_ehefrau_bis},
+        bedarf_pct=_d(e.hinterbliebene_bedarf_pct),
+    )
+
+
+def lade_rahmen(db: Session) -> tuple[RentenEinstellungenBase, sz.Rahmen]:
+    e = RentenEinstellungenBase.model_validate(_einstellungen(db), from_attributes=True)
+    bausteine = [RentenbausteinResponse.model_validate(b) for b in db.query(Rentenbaustein).all()]
+    return e, rahmen_aus(e, bausteine)
+
+
+@router.post('/prognose')
+def berechne_prognose(req: RentenPrognoseRequest):
+    """Zustandslose Berechnung aus übergebenen Einstellungen + Bausteinen."""
+    e = req.einstellungen
+    rahmen = rahmen_aus(e, req.bausteine)
+    personen = rahmen.personen
     p = rahmen.rechne()
     szenarien = {}
+    hinterbliebene = {}
     if p.kennzahlen is not None:
         szenarien = {
             'vermoegen': sz.vermoegen_szenarien(rahmen, p),
             'rentenbeginn': {k: sz.rentenbeginn_szenarien(rahmen, k) for k in personen if personen[k]},
             'kapitalwahl': sz.kapitalwahl(rahmen, p),
         }
+        hinterbliebene = hinterbliebene_aus(e, rahmen)
     return {
         'szenarien': szenarien,
+        'hinterbliebene': hinterbliebene,
         'personen': p.personen,
         'jahre': p.jahre,
         'kapitalauszahlungen': p.kapitalauszahlungen,

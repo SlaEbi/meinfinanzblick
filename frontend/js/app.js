@@ -5311,6 +5311,8 @@ function renderNotfall() {
   document.getElementById('nf-stat-eintraege').textContent  = eintraege.filter(e => e.kategorie !== 'sofortmassnahme').length;
   document.getElementById('nf-stat-offen').textContent      = offenCount;
 
+  renderNotfallVersorgung();
+
   // Sofortmaßnahmen-Banner
   const banner = document.getElementById('notfall-checkliste-banner');
   if (offenCount > 0) {
@@ -6253,6 +6255,7 @@ async function renderRente() {
   renderRenteEreignisse();
   renderRenteChart();
   renderRenteSzenarien();
+  renderRenteHinterbliebene();
 }
 
 function renderRenteKpis() {
@@ -6501,6 +6504,7 @@ document.addEventListener('click', (ev) => {
   if (!btn) return;
   if (btn.dataset.rpBasis) { rpBasis = btn.dataset.rpBasis; renderRenteChart(); }
   if (btn.dataset.rpPerson) { rpBeginnPerson = btn.dataset.rpPerson; renderRenteBeginnTabelle(); }
+  if (btn.dataset.rpTod) { rpHbPerson = btn.dataset.rpTod; renderRenteHinterbliebene(); }
 });
 
 // ── Szenarien ──
@@ -6645,6 +6649,100 @@ function renderRenteKapitalwahl(liste) {
     }).join('')}</div>`;
 }
 
+// ── Hinterbliebene ──
+
+let rpHbPerson = 'ich';
+const RP_HB_ZEITPUNKT = { jetzt: 'jetzt', rentenbeginn: 'bei Rentenbeginn', mit_80: 'mit 80' };
+
+function rpHbZeitpunkt(z) {
+  const wer = z.verstorben === 'ich' ? 'Ich' : 'Ehefrau';
+  return `<strong>${RP_HB_ZEITPUNKT[z.zeitpunkt]}</strong> · ${rpMonat(z.tod)}
+    <span class="rp-sub">${wer} ${z.alter_verstorben} J., ${z.hinterblieben === 'ich' ? 'ich' : 'Ehefrau'} ${z.alter_hinterblieben} J.</span>`;
+}
+
+function renderRenteHinterbliebene() {
+  const hb = rpPrognose?.hinterbliebene ?? {};
+  const card = document.getElementById('rp-hb-card');
+  const personen = Object.keys(hb).filter(k => hb[k]?.length);
+  if (!personen.length) {
+    card.style.display = '';
+    document.getElementById('rp-hb-switch').innerHTML = '';
+    document.getElementById('rp-hb-tbody').innerHTML =
+      '<tr><td colspan="8" class="text-muted" style="text-align:center;padding:2rem">Für diese Rechnung beide Geburtsdaten in den Eckdaten eintragen.</td></tr>';
+    document.getElementById('rp-hb-hinweis').textContent = '';
+    return;
+  }
+  card.style.display = '';
+  if (!personen.includes(rpHbPerson)) rpHbPerson = personen[0];
+  document.getElementById('rp-hb-switch').innerHTML = personen.map(k => `
+    <button class="rp-switch-btn${k === rpHbPerson ? ' active' : ''}" data-rp-tod="${k}" role="tab"
+      aria-selected="${k === rpHbPerson}">${k === 'ich' ? 'Wenn ich sterbe' : 'Wenn meine Frau stirbt'}</button>`).join('');
+
+  const zeilen = hb[rpHbPerson];
+  document.getElementById('rp-hb-tbody').innerHTML = zeilen.map(z => {
+    const n = z.nach_tod, r = z.im_ruhestand;
+    const art = z.witwenrente_art === 'klein'
+      ? `<span class="rp-sub">kleine, große ab ${rpMonat(z.grosse_witwenrente_ab)}</span>`
+      : (z.witwenrente_art ? `<span class="rp-sub">ohne Anrechnung ${fmt.eurKurz(z.witwenrente_ohne_anrechnung)}</span>` : '');
+    const spaeter = (feld) => r ? `<span class="rp-sub">ab ${r.jahr}: ${fmt.eurKurz(r[feld])}</span>` : '';
+    const einmal = z.einmalzahlungen.reduce((s, x) => s + Number(x.betrag), 0);
+    return `
+      <tr>
+        <td class="mono">${rpHbZeitpunkt(z)}</td>
+        <td class="right mono">${fmt.eurKurz(n.witwenrente)}${art}${spaeter('witwenrente')}</td>
+        <td class="right mono">${Number(n.hinterbliebenenrenten) ? fmt.eurKurz(n.hinterbliebenenrenten) : '—'}</td>
+        <td class="right mono">${fmt.eurKurz(Number(n.arbeitseinkommen) + Number(n.eigene_renten))}
+          <span class="rp-sub">${Number(n.arbeitseinkommen) ? 'inkl. Arbeit' : 'eigene Renten'}</span>${spaeter('eigene_renten')}</td>
+        <td class="right mono"><strong>${fmt.eurKurz(n.netto)}</strong>${spaeter('netto')}</td>
+        <td class="right mono">${Number(n.luecke) ? `<span class="rp-warn">${fmt.eurKurz(n.luecke)}</span>` : '—'}${spaeter('luecke')}</td>
+        <td class="right mono">${einmal ? fmt.eurKurz(einmal) : '—'}
+          ${z.einmalzahlungen.map(x => `<span class="rp-sub">${escapeHtml(x.bezeichnung)}</span>`).join('')}</td>
+        <td class="mono">${rpReicht(z.vermoegen.erschoepft_alter, z.vermoegen.rest_ende)}</td>
+      </tr>`;
+  }).join('');
+  const e = state.rente.einstellungen ?? {};
+  const hinweise = [...new Set(zeilen.flatMap(z => z.hinweise))];
+  document.getElementById('rp-hb-hinweis').innerHTML =
+    `Bedarf des Hinterbliebenen: ${rpPct(e.hinterbliebene_bedarf_pct ?? 75)} des gemeinsamen Bedarfs. `
+    + 'Witwenrente 55 % (kleine: 25 % für 24 Monate), gemindert um 40 % des eigenen Einkommens über dem Freibetrag; '
+    + 'nach Rentenbeginn des Verstorbenen drei Monate volle Rente (Sterbevierteljahr). Waisenrenten sind nicht enthalten.'
+    + hinweise.map(h => `<br>${escapeHtml(h)}`).join('');
+}
+
+async function renderNotfallVersorgung() {
+  const el = document.getElementById('nf-versorgung');
+  if (!el) return;
+  if (!state.rente?.einstellungen?.geburtsdatum_ich || !state.rente?.einstellungen?.geburtsdatum_ehefrau
+      || !state.rente.bausteine?.length) { el.innerHTML = ''; return; }
+  if (!rpPrognose) {
+    try { rpPrognose = await api.rente.prognose({ einstellungen: state.rente.einstellungen, bausteine: state.rente.bausteine }); }
+    catch { el.innerHTML = ''; return; }
+  }
+  const hb = rpPrognose.hinterbliebene ?? {};
+  const karte = (key, titel) => {
+    const z = (hb[key] ?? []).find(x => x.zeitpunkt === 'jetzt');
+    if (!z) return '';
+    const n = z.nach_tod;
+    const zeile = (l, v, cls = '') => `<div class="rp-zeile ${cls}"><span>${l}</span><span>${v}</span></div>`;
+    return `
+      <div class="card">
+        <div class="chart-title">${titel}</div>
+        <div class="chart-subtitle">Schätzung für einen Todesfall jetzt · heutige Kaufkraft</div>
+        ${zeile('Witwen-/Witwerrente', `${fmt.eurKurz(n.witwenrente)} / Monat`)}
+        ${Number(n.hinterbliebenenrenten) ? zeile('Hinterbliebenenrenten', `${fmt.eurKurz(n.hinterbliebenenrenten)} / Monat`) : ''}
+        ${zeile('Eigenes Einkommen', `${fmt.eurKurz(Number(n.arbeitseinkommen) + Number(n.eigene_renten))} / Monat`)}
+        ${zeile('Netto gesamt', `${fmt.eurKurz(n.netto)} / Monat`, 'rp-zeile--summe')}
+        ${zeile('Lücke zum Bedarf', Number(n.luecke) ? `<span class="rp-warn">${fmt.eurKurz(n.luecke)} / Monat</span>` : '—')}
+        ${z.einmalzahlungen.map(x => zeile(escapeHtml(x.bezeichnung), fmt.eurKurz(x.betrag))).join('')}
+        ${zeile('Vermögen reicht', rpReicht(z.vermoegen.erschoepft_alter, z.vermoegen.rest_ende).replace(/<span class="rp-sub">.*<\/span>/, ''))}
+      </div>`;
+  };
+  el.innerHTML = `
+    <div class="chart-title" style="margin-bottom:var(--space-4)">Versorgung im Todesfall
+      <a href="#" class="nf-link" style="font-weight:400;margin-left:var(--space-3)" onclick="navigate('rente'); return false">Details in der Rentenplanung</a></div>
+    <div class="nf-versorgung">${karte('ich', 'Wenn ich sterbe')}${karte('ehefrau', 'Wenn meine Frau stirbt')}</div>`;
+}
+
 // ── Eckdaten ──
 
 window.rpKvStatusUmschalten = function(key) {
@@ -6745,6 +6843,43 @@ window.openRentenEinstellungen = function() {
     </div>
     <p class="form-hint">Renditen nominal p. a., nach Kosten. Die neutrale Rendite gilt auch für den Kapitalbedarf.</p>
 
+    <div class="form-section-head">Wenn einer von uns stirbt</div>
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">Mein Arbeitseinkommen netto (€ mtl.)</label>
+        <input id="f-rp-lohn-ich" class="form-input mono" type="number" min="0" step="50" value="${w(e.erwerbseinkommen_ich || '')}">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Arbeitseinkommen Ehefrau netto (€ mtl.)</label>
+        <input id="f-rp-lohn-ehefrau" class="form-input mono" type="number" min="0" step="50" value="${w(e.erwerbseinkommen_ehefrau || '')}">
+      </div>
+    </div>
+    <p class="form-hint">Läuft beim Überlebenden bis zu dessen Rentenbeginn weiter und mindert die Witwenrente (Einkommensanrechnung).</p>
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">Risiko-LV, wenn ich sterbe (€)</label>
+        <input id="f-rp-rlv-ich" class="form-input mono" type="number" min="0" step="1000" value="${w(e.risikoleben_ich || '')}">
+      </div>
+      <div class="form-group">
+        <label class="form-label">läuft bis</label>
+        <input id="f-rp-rlv-ich-bis" class="form-input mono" type="date" value="${w(e.risikoleben_ich_bis)}">
+      </div>
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">Risiko-LV, wenn meine Frau stirbt (€)</label>
+        <input id="f-rp-rlv-ehefrau" class="form-input mono" type="number" min="0" step="1000" value="${w(e.risikoleben_ehefrau || '')}">
+      </div>
+      <div class="form-group">
+        <label class="form-label">läuft bis</label>
+        <input id="f-rp-rlv-ehefrau-bis" class="form-input mono" type="date" value="${w(e.risikoleben_ehefrau_bis)}">
+      </div>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Bedarf des Hinterbliebenen (% des gemeinsamen Bedarfs)</label>
+      <input id="f-rp-hb-bedarf" class="form-input mono" type="number" min="0" max="150" step="5" value="${w(e.hinterbliebene_bedarf_pct ?? 75)}">
+    </div>
+
     <div class="form-section-head">Steuer &amp; Krankenversicherung im Ruhestand</div>
     <div class="form-row">
       <div>${kvBlock('ich', 'ich')}</div>
@@ -6798,6 +6933,13 @@ async function submitRentenEinstellungen() {
     sparrate_monatlich:        n('f-rp-sparrate') ?? 0,
     rendite_pess_pct:          n('f-rp-rpess') ?? 0,
     rendite_opt_pct:           n('f-rp-ropt') ?? 0,
+    erwerbseinkommen_ich:      n('f-rp-lohn-ich') ?? 0,
+    erwerbseinkommen_ehefrau:  n('f-rp-lohn-ehefrau') ?? 0,
+    risikoleben_ich:           n('f-rp-rlv-ich') ?? 0,
+    risikoleben_ich_bis:       v('f-rp-rlv-ich-bis') || null,
+    risikoleben_ehefrau:       n('f-rp-rlv-ehefrau') ?? 0,
+    risikoleben_ehefrau_bis:   v('f-rp-rlv-ehefrau-bis') || null,
+    hinterbliebene_bedarf_pct: n('f-rp-hb-bedarf') ?? 75,
   };
   if (!data.geburtsdatum_ich) return toast('Bitte dein Geburtsdatum angeben.');
   try {
@@ -6949,6 +7091,25 @@ window.openRentenbausteinForm = function(id = null) {
         <p class="form-hint">Datum der Renteninfo / Standmitteilung</p>
       </div>
     </div>
+    <div class="form-section-head">Im Todesfall</div>
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">Erwerbsminderungsrente (€ mtl.)</label>
+        <input id="f-rp-em" class="form-input mono" type="number" min="0" step="any" value="${w(b?.em_rente_monatlich)}">
+        <p class="form-hint">Nur gesetzliche Rente: „Rente wegen voller Erwerbsminderung" aus der Renteninfo, Basis der Witwenrente vor Rentenbeginn</p>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Hinterbliebenenrente (%)</label>
+        <input id="f-rp-hbpct" class="form-input mono" type="number" min="0" max="100" step="5" value="${w(b?.hinterbliebenen_pct)}">
+        <p class="form-hint">bAV/privat: Anteil, der an den Partner weiterläuft</p>
+      </div>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Todesfallleistung vor Auszahlung (€)</label>
+      <input id="f-rp-todesfall" class="form-input mono" type="number" min="0" step="any" value="${w(b?.todesfall_kapital)}">
+      <p class="form-hint">z. B. Beitragsrückgewähr oder Todesfallsumme der Lebensversicherung</p>
+    </div>
+
     <div class="form-section-head">Steuer &amp; Krankenversicherung</div>
     <div class="form-row">
       <div class="form-group">
@@ -6993,6 +7154,9 @@ async function submitRentenbaustein() {
     wertbasis:                  kapital ? null : (v('f-rp-wertbasis') || null),
     rente_bisher_monatlich:     kapital ? null : n('f-rp-bisher'),
     kapital_alternativ:         kapital ? null : n('f-rp-kapalt'),
+    em_rente_monatlich:         kapital ? null : n('f-rp-em'),
+    hinterbliebenen_pct:        kapital ? null : n('f-rp-hbpct'),
+    todesfall_kapital:          n('f-rp-todesfall'),
     steuerart:                  v('f-rp-steuer') || null,
     kv_art:                     v('f-rp-kvart') || null,
     stand_datum:                v('f-rp-stand') || null,

@@ -27,7 +27,7 @@ from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..models import (
-    Darlehen, Depot, Konto, Kontakt, NotfallEintrag, Versicherung,
+    Darlehen, Depot, Konto, Kontakt, NotfallEintrag, Rentenbaustein, Versicherung,
 )
 
 router = APIRouter(prefix='/export', tags=['Export'])
@@ -93,6 +93,93 @@ def data_table(header: list[str], rows: list[list], col_widths: list[float], s: 
         ('VALIGN', (0, 0), (-1, -1), 'TOP'),
     ]))
     return t
+
+
+def _eur(v) -> str:
+    return f'{float(v or 0):,.0f} €'.replace(',', '.')
+
+
+RP_SCHICHT_LABEL = {
+    'gesetzlich': 'Gesetzliche Rente', 'basis': 'Basisrente / Pension', 'betrieblich': 'Betriebsrente',
+    'privat': 'Private Vorsorge', 'sonstige': 'Sonstiges',
+}
+RP_PERSON_LABEL = {'ich': 'Ich', 'ehefrau': 'Ehefrau'}
+
+
+def renten_abschnitt(db: Session, s: dict, full_width: float) -> list:
+    """Renten & Versorgung im Todesfall: Verträge, Zahlen, nächste Schritte."""
+    bausteine = db.query(Rentenbaustein).order_by(Rentenbaustein.person, Rentenbaustein.id).all()
+    if not bausteine:
+        return []
+    story = [Paragraph('Renten &amp; Versorgung im Todesfall', s['section'])]
+
+    rows = []
+    for b in bausteine:
+        leistung = []
+        if b.schicht == 'gesetzlich':
+            leistung.append('Witwen-/Witwerrente über DRV')
+        if b.hinterbliebenen_pct:
+            leistung.append(f'{float(b.hinterbliebenen_pct):.0f} % Hinterbliebenenrente')
+        if b.todesfall_kapital:
+            leistung.append(f'Todesfallleistung {_eur(b.todesfall_kapital)}')
+        rows.append([b.bezeichnung, RP_PERSON_LABEL.get(b.person, b.person),
+                     b.anbieter, b.vertragsnummer, ', '.join(leistung) or 'keine bekannt'])
+    story.append(data_table(
+        ['VERTRAG', 'FÜR', 'ANBIETER', 'VERTRAGSNR.', 'LEISTUNG IM TODESFALL'], rows,
+        [3.6 * cm, 1.8 * cm, 3.6 * cm, 3 * cm, 5.1 * cm], s,
+    ))
+
+    # Zahlen aus der Rentenplanung (Todesfall im nächsten Monat)
+    try:
+        from .rente import hinterbliebene_aus, lade_rahmen
+        e, rahmen = lade_rahmen(db)
+        if rahmen.personen.get('ich') and rahmen.personen.get('ehefrau'):
+            uebersicht = hinterbliebene_aus(e, rahmen)
+            for key, titel in (('ich', 'Wenn ich sterbe'), ('ehefrau', 'Wenn meine Frau stirbt')):
+                jetzt = next((z for z in uebersicht.get(key, []) if z['zeitpunkt'] == 'jetzt'), None)
+                if not jetzt or not jetzt['nach_tod']:
+                    continue
+                n = jetzt['nach_tod']
+                story.append(Spacer(1, 8))
+                story.append(Paragraph(titel.upper() + ' (Schätzung, heutige Kaufkraft)', s['kat']))
+                zeilen = [
+                    ['Witwen-/Witwerrente nach Einkommensanrechnung', _eur(n['witwenrente']) + ' / Monat'],
+                    ['Hinterbliebenenrenten aus Verträgen', _eur(n['hinterbliebenenrenten']) + ' / Monat'],
+                    ['Eigenes Einkommen (Arbeit + eigene Renten)',
+                     _eur(n['arbeitseinkommen'] + n['eigene_renten']) + ' / Monat'],
+                    ['Netto gesamt nach Steuer und Krankenversicherung', _eur(n['netto']) + ' / Monat'],
+                    ['Lücke zum Bedarf', _eur(n['luecke']) + ' / Monat'],
+                ] + [[f"Einmalzahlung: {x['bezeichnung']}", _eur(x['betrag'])] for x in jetzt['einmalzahlungen']]
+                t = Table([[Paragraph(a, s['cell']), Paragraph(b, s['cellB'])] for a, b in zeilen],
+                          colWidths=[full_width - 4.5 * cm, 4.5 * cm])
+                t.setStyle(TableStyle([
+                    ('LINEBELOW', (0, 0), (-1, -2), 0.5, BORDER),
+                    ('TOPPADDING', (0, 0), (-1, -1), 5), ('BOTTOMPADDING', (0, 0), (-1, -1), 5),
+                    ('ALIGN', (1, 0), (1, -1), 'RIGHT'),
+                ]))
+                story.append(t)
+    except Exception:  # die Mappe muss auch ohne vollständige Rentenplanung entstehen
+        pass
+
+    story.append(Spacer(1, 8))
+    story.append(Paragraph('NÄCHSTE SCHRITTE', s['kat']))
+    schritte = [
+        ('Vorschuss auf das Sterbevierteljahr', 'Bezog der Verstorbene schon Rente: innerhalb von 30 Tagen '
+         'beim Renten Service der Deutschen Post beantragen (drei Monate volle Rente).'),
+        ('Witwen-/Witwerrente beantragen', 'Bei der Deutschen Rentenversicherung; bei Antrag innerhalb von '
+         '12 Monaten wird rückwirkend ab Todestag gezahlt.'),
+        ('Versicherer und Arbeitgeber informieren', 'Betriebsrente, Lebens- und Rentenversicherungen aus der '
+         'Tabelle oben mit Vertragsnummer und Sterbeurkunde melden.'),
+    ]
+    t = Table([[Paragraph('☐  ' + a, s['cellB']), Paragraph(b, s['cellMuted'])] for a, b in schritte],
+              colWidths=[6.5 * cm, full_width - 6.5 * cm])
+    t.setStyle(TableStyle([
+        ('LINEBELOW', (0, 0), (-1, -2), 0.5, BORDER),
+        ('TOPPADDING', (0, 0), (-1, -1), 6), ('BOTTOMPADDING', (0, 0), (-1, -1), 6),
+        ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+    ]))
+    story.append(t)
+    return story
 
 
 def build_notfall_pdf(db: Session) -> BytesIO:
@@ -194,6 +281,9 @@ def build_notfall_pdf(db: Session) -> BytesIO:
             ['BEZEICHNUNG', 'ANBIETER', 'VERTRAGSNR.', 'TELEFON'], rows,
             [4.5 * cm, 4.3 * cm, 4.3 * cm, 4 * cm], s,
         ))
+
+    # ── Renten & Versorgung im Todesfall ──────────────────────────────────
+    story.extend(renten_abschnitt(db, s, full_width))
 
     # ── Weitere Notfall-Einträge, nach Kategorie ──────────────────────────
     weitere = db.query(NotfallEintrag).filter(

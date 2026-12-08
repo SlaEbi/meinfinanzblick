@@ -996,6 +996,13 @@ class RentenEinstellungenBase(BaseModel):
     sparrate_monatlich: float = Field(default=0, ge=0)
     rendite_pess_pct: float = Field(default=1, ge=-10, le=20)
     rendite_opt_pct: float = Field(default=5, ge=-10, le=20)
+    erwerbseinkommen_ich: float = Field(default=0, ge=0)
+    erwerbseinkommen_ehefrau: float = Field(default=0, ge=0)
+    hinterbliebene_bedarf_pct: float = Field(default=75, ge=0, le=150)
+    risikoleben_ich: float = Field(default=0, ge=0)
+    risikoleben_ich_bis: Optional[date] = None
+    risikoleben_ehefrau: float = Field(default=0, ge=0)
+    risikoleben_ehefrau_bis: Optional[date] = None
 
 
 class RentenEinstellungenResponse(RentenEinstellungenBase):
@@ -1021,6 +1028,9 @@ class RentenbausteinBase(BaseModel):
     wertbasis: Optional[Literal['heute', 'nominal']] = None
     rente_bisher_monatlich: Optional[float] = Field(default=None, ge=0)
     kapital_alternativ: Optional[float] = Field(default=None, ge=0)
+    em_rente_monatlich: Optional[float] = Field(default=None, ge=0)
+    hinterbliebenen_pct: Optional[float] = Field(default=None, ge=0, le=100)
+    todesfall_kapital: Optional[float] = Field(default=None, ge=0)
     eingezahlte_beitraege: float = Field(default=0, ge=0)
     stand_datum: Optional[date] = None
     notiz: Optional[str] = None

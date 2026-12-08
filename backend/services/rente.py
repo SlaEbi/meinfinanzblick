@@ -208,6 +208,10 @@ class Baustein:
     wertbasis: Optional[str] = None      # None → Standard der Schicht ('heute' | 'nominal')
     rente_bisher_monatlich: D = D(0)     # bereits erreichte Anwartschaft (DRV-Renteninfo)
     kapital_alternativ: D = D(0)         # Kapitalbetrag bei Ausübung des Kapitalwahlrechts
+    em_rente_monatlich: D = D(0)         # Rente wegen voller Erwerbsminderung (DRV-Renteninfo)
+    hinterbliebenen_pct: D = D(0)        # Anteil, der an den Partner weiterläuft (bAV, privat)
+    todesfall_kapital: D = D(0)          # Einmalzahlung bei Tod vor Auszahlung/Rentenbeginn
+    jahresfaktor: Optional[dict] = None  # Jahr → Faktor (z. B. Einkommensanrechnung Witwenrente)
 
     @property
     def basis(self) -> str:
@@ -269,7 +273,38 @@ def monatsbetrag(b: Baustein, start: date, monat: date) -> D:
     if b.ende and monat > _monatserster(b.ende):
         return D(0)
     jahre = _monate_zwischen(start, monat) // 12
-    return D(b.rente_monatlich) * (1 + D(b.dynamik_pct) / 100) ** jahre
+    betrag = D(b.rente_monatlich) * (1 + D(b.dynamik_pct) / 100) ** jahre
+    if b.jahresfaktor:
+        betrag *= b.jahresfaktor.get(monat.year, D(1))
+    return betrag
+
+
+def _deflator(heute_monat: date, inflation_pct: D, monat: date) -> D:
+    k = _monate_zwischen(heute_monat, monat)
+    return (1 + D(inflation_pct) / 100) ** (D(k) / 12) if k else D(1)
+
+
+def abschlag_anpassen(b: Baustein, personen: dict, heute_monat: date) -> Baustein:
+    """Gesetzliche Rente mit Abschlag/Zuschlag, wenn sie mit dem (abweichenden)
+    Rentenbeginn der Person startet — die Renteninfo rechnet zur Regelaltersgrenze."""
+    p = personen.get(b.person)
+    if b.schicht != 'gesetzlich' or b.beginn or p is None:
+        return b
+    rag_beginn = rentenbeginn(p.geburtsdatum, *regelaltersgrenze(p.geburtsdatum.year))
+    abw = _monate_zwischen(rag_beginn, p.rentenbeginn)
+    if not abw:
+        return b
+    neu = gesetzliche_rente_angepasst(D(b.rente_monatlich), D(b.rente_bisher_monatlich or 0), abw,
+                                      _monate_zwischen(heute_monat, rag_beginn))
+    return replace(b, rente_monatlich=neu)
+
+
+def nominal_vorbereitet(b: Baustein, personen: dict, start: date, heute_monat: date, inflation_pct: D) -> Baustein:
+    """Baustein mit nominalem Anfangsbetrag zum Beginn (Abschlag + Wertbasis eingerechnet)."""
+    b = abschlag_anpassen(b, personen, heute_monat)
+    if b.basis == 'heute':
+        b = replace(b, rente_monatlich=D(b.rente_monatlich) * _deflator(heute_monat, inflation_pct, start))
+    return b
 
 
 def rentenfreibetrag(b: Baustein, start: date) -> D:
@@ -336,7 +371,10 @@ def prognose(
     planungsende_alter: int,
     annahmen: Annahmen,
     heute: date,
+    ruhestand_ab: Optional[date] = None,
 ) -> Prognose:
+    """ruhestand_ab: abweichender Beginn des Bedarfs (z. B. Todesfall) — sonst der
+    früheste Rentenbeginn im Haushalt."""
     erg = Prognose()
     a = annahmen
     personen = {k: v for k, v in personen.items() if v is not None}
@@ -351,8 +389,7 @@ def prognose(
     inflation = 1 + D(a.inflation_pct) / 100
 
     def deflator(monat: date) -> D:
-        k = _monate_zwischen(heute_monat, monat)
-        return inflation ** (D(k) / 12) if k else D(1)
+        return _deflator(heute_monat, a.inflation_pct, monat)
 
     for key, p in personen.items():
         jahre, monate = p.eintrittsalter
@@ -389,27 +426,9 @@ def prognose(
                 erg.ereignisse.append({'datum': _monatserster(b.ende), 'titel': f'Ende {b.bezeichnung}',
                                        'art': 'ende', 'person': b.person})
 
-    # Gesetzliche Rente mit Abschlag/Zuschlag, wenn sie mit dem (abweichenden)
-    # Rentenbeginn der Person startet — die Renteninfo rechnet zur Regelaltersgrenze
-    def anpassen(b: Baustein) -> Baustein:
-        p = personen.get(b.person)
-        if b.schicht != 'gesetzlich' or b.beginn or p is None:
-            return b
-        rag_beginn = rentenbeginn(p.geburtsdatum, *regelaltersgrenze(p.geburtsdatum.year))
-        abw = _monate_zwischen(rag_beginn, p.rentenbeginn)
-        if not abw:
-            return b
-        neu = gesetzliche_rente_angepasst(D(b.rente_monatlich), D(b.rente_bisher_monatlich or 0), abw,
-                                          _monate_zwischen(heute_monat, rag_beginn))
-        return replace(b, rente_monatlich=neu)
-
-    # Beträge in heutiger Kaufkraft auf den nominalen Anfangsbetrag zum Beginn hochrechnen
-    renten = [anpassen(b) for b in bausteine if b.auszahlung == 'rente' and b.id in starts]
-    renten = [
-        replace(b, rente_monatlich=D(b.rente_monatlich) * deflator(starts[b.id]))
-        if b.basis == 'heute' else b
-        for b in renten
-    ]
+    # Abschlag/Zuschlag und Wertbasis → nominaler Anfangsbetrag zum Beginn
+    renten = [nominal_vorbereitet(b, personen, starts[b.id], heute_monat, a.inflation_pct)
+              for b in bausteine if b.auszahlung == 'rente' and b.id in starts]
     kapitale = [b for b in bausteine if b.auszahlung == 'kapital' and b.id in starts]
     freibetraege = {b.id: rentenfreibetrag(b, starts[b.id]) for b in renten if b.steuer == 'kohorte'}
 
@@ -419,7 +438,7 @@ def prognose(
 
     alter_start = {b.id: alter_bei(b) for b in renten}
     bedarf = D(bedarf_monatlich or 0)
-    erster_ruhestand = min(p.rentenbeginn for p in personen.values())
+    erster_ruhestand = ruhestand_ab or min(p.rentenbeginn for p in personen.values())
     voll_ruhestand = max(p.rentenbeginn for p in personen.values())
     ende_planung = _add_months(_monatserster(ich.geburtsdatum), planungsende_alter * 12)
     kist = D(a.kirchensteuer_pct)

@@ -304,3 +304,83 @@ def test_kapitalwahl():
     assert 0 < k['rente_netto_monatlich'] < 500
     assert k['break_even_alter'] is not None and 67 < k['break_even_alter'] < 90
     assert k['kapital_kv_real'] >= 0
+
+
+# ── Phase D: Hinterbliebene ──
+
+from backend.services.rente_hinterbliebene import (
+    altersgrenze_grosse_witwenrente, einkommensanrechnung, hinterbliebenen_szenario,
+)
+
+
+def test_altersgrenze_grosse_witwenrente():
+    assert altersgrenze_grosse_witwenrente(2011) == (45, 0)
+    assert altersgrenze_grosse_witwenrente(2012) == (45, 1)
+    assert altersgrenze_grosse_witwenrente(2023) == (46, 0)
+    assert altersgrenze_grosse_witwenrente(2026) == (46, 6)
+    assert altersgrenze_grosse_witwenrente(2029) == (47, 0)
+    assert altersgrenze_grosse_witwenrente(2040) == (47, 0)
+
+
+def test_einkommensanrechnung():
+    assert einkommensanrechnung(D(1000)) == 0
+    assert einkommensanrechnung(D('2076.86')) == D(400)
+
+
+def _paar(**kw):
+    return Rahmen(
+        personen={'ich': Person(date(1960, 1, 15), 66, 4), 'ehefrau': Person(date(1962, 3, 10))},
+        bausteine=[
+            Baustein(1, 'DRV', 'ich', 'gesetzlich', rente_monatlich=D(2000), em_rente_monatlich=D(1500)),
+            Baustein(2, 'DRV Ehefrau', 'ehefrau', 'gesetzlich', rente_monatlich=D(600)),
+            Baustein(3, 'bAV', 'ich', 'betrieblich', rente_monatlich=D(400), hinterbliebenen_pct=D(60)),
+        ],
+        bedarf=D(3000), planungsende_alter=90, annahmen=Annahmen(netto=False),
+        heute=date(2026, 12, 8), **kw)
+
+
+def test_witwenrente_nach_rentenbeginn_mit_sterbevierteljahr():
+    r = _paar()
+    # Ich (Rente seit 06/2026) sterbe 01/2030, Ehefrau ist 67 und selbst in Rente
+    s = hinterbliebenen_szenario(r, 'ich', date(2030, 1, 1), erwerbseinkommen={}, risikoleben={},
+                                 bedarf_pct=D(75))
+    assert s['witwenrente_art'] == 'gross' and s['sterbevierteljahr']
+    nach = s['nach_tod']
+    assert nach['jahr'] == 2030
+    # Eigenes Einkommen 600 + 240 bAV-Hinterbliebenenrente nach Pauschalen < Freibetrag → keine Kürzung
+    assert nach['witwenrente'] == D(1100)
+    assert nach['hinterbliebenenrenten'] == D(240)
+    assert nach['bedarf'] == D(2250)
+
+
+def test_witwenrente_vor_rentenbeginn_aus_em_rente_und_anrechnung():
+    r = Rahmen(
+        personen={'ich': Person(date(1978, 5, 15)), 'ehefrau': Person(date(1981, 9, 3))},
+        bausteine=[Baustein(1, 'DRV', 'ich', 'gesetzlich', rente_monatlich=D(2000), em_rente_monatlich=D(1600))],
+        bedarf=D(3000), planungsende_alter=90, annahmen=Annahmen(netto=False), heute=date(2026, 12, 8))
+    # Tod 2030: Ehefrau 48 → große Witwenrente 55 % der EM-Rente = 880 €
+    s = hinterbliebenen_szenario(r, 'ich', date(2030, 6, 1), erwerbseinkommen={'ehefrau': D(2000)},
+                                 risikoleben={'ich': D(150000), 'ich_bis': date(2040, 1, 1)}, bedarf_pct=D(80))
+    assert s['witwenrente_art'] == 'gross' and not s['sterbevierteljahr']
+    assert s['witwenrente_ohne_anrechnung'] == D(880)
+    # Arbeitseinkommen 2000 netto → (2000 − 1076,86) × 40 % = 369,26 € Kürzung
+    assert s['nach_tod']['witwenrente'] == D('510.74')
+    assert s['nach_tod']['arbeitseinkommen'] == D(2000)
+    assert s['einmalzahlungen'] == [{'bezeichnung': 'Risiko-Lebensversicherung', 'betrag': D('150000.00')}]
+    # Nach Laufzeitende zahlt die Risiko-LV nichts mehr
+    s2 = hinterbliebenen_szenario(r, 'ich', date(2041, 6, 1), erwerbseinkommen={},
+                                  risikoleben={'ich': D(150000), 'ich_bis': date(2040, 1, 1)}, bedarf_pct=D(80))
+    assert s2['einmalzahlungen'] == []
+
+
+def test_kleine_witwenrente_wird_spaeter_gross():
+    r = Rahmen(
+        personen={'ich': Person(date(1985, 1, 15)), 'ehefrau': Person(date(1990, 7, 1))},
+        bausteine=[Baustein(1, 'DRV', 'ich', 'gesetzlich', rente_monatlich=D(1800), em_rente_monatlich=D(1000))],
+        bedarf=D(2500), planungsende_alter=90, annahmen=Annahmen(netto=False), heute=date(2026, 12, 8))
+    s = hinterbliebenen_szenario(r, 'ich', date(2027, 1, 1), erwerbseinkommen={}, risikoleben={},
+                                 bedarf_pct=D(80))
+    assert s['witwenrente_art'] == 'klein'
+    assert s['witwenrente_ohne_anrechnung'] == D(250)
+    # Tod 2027 → Altersgrenze 46 J. 8 M., vollendet am 28.02.2037 → große Witwenrente ab 03/2037
+    assert s['grosse_witwenrente_ab'] == date(2037, 3, 1)

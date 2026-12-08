@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>MeinFinanzblick</title>
   <link rel="stylesheet" href="/css/tokens.css?v=10">
-  <link rel="stylesheet" href="/css/app.css?v=58">
+  <link rel="stylesheet" href="/css/app.css?v=61">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
 </head>
 <body>
@@ -1312,6 +1312,32 @@
         </div>
 
         <div id="rp-kapitalwahl"></div>
+
+        <div class="card rp-beginn-card" id="rp-hb-card" style="padding:0">
+          <div class="rp-card-head">
+            <div>
+              <div class="chart-title">Wenn einer von uns stirbt</div>
+              <div class="chart-subtitle" id="rp-hb-subtitle">Versorgung des überlebenden Partners · heutige Kaufkraft · erstes volles Jahr</div>
+            </div>
+            <div class="rp-switch" id="rp-hb-switch" role="tablist" aria-label="Verstorbene Person"></div>
+          </div>
+          <table class="data-table rp-table">
+            <thead>
+              <tr>
+                <th>Todesfall</th>
+                <th class="right">Witwenrente</th>
+                <th class="right">Hinterbl.-Renten</th>
+                <th class="right">Eigenes Einkommen</th>
+                <th class="right">Netto mtl.</th>
+                <th class="right">Lücke mtl.</th>
+                <th class="right">Einmalzahlungen</th>
+                <th>Vermögen reicht</th>
+              </tr>
+            </thead>
+            <tbody id="rp-hb-tbody"></tbody>
+          </table>
+          <p class="form-hint rp-hb-hinweis" id="rp-hb-hinweis"></p>
+        </div>
       </div>
     </section>
 
@@ -1433,6 +1459,9 @@
       <!-- Sofortmaßnahmen-Banner -->
       <div id="notfall-checkliste-banner"></div>
 
+      <!-- Versorgung im Todesfall (aus der Rentenplanung) -->
+      <div id="nf-versorgung"></div>
+
       <!-- Stat-Cards -->
       <div class="stat-grid" style="margin-bottom:var(--space-8)">
         <div class="stat-card">
@@ -1516,7 +1545,7 @@
 <!-- ── Toasts ── -->
 <div id="toast-container" class="toast-container"></div>
 
-<script type="module" src="/js/app.js?v=136"></script>
+<script type="module" src="/js/app.js?v=137"></script>
 
 
 </body>

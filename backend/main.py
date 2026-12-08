@@ -78,6 +78,16 @@ def _migrate():
         ("renten_einstellungen", "sparrate_monatlich",        "NUMERIC DEFAULT 0"),
         ("renten_einstellungen", "rendite_pess_pct",          "NUMERIC DEFAULT 1"),
         ("renten_einstellungen", "rendite_opt_pct",           "NUMERIC DEFAULT 5"),
+        ("renten_einstellungen", "erwerbseinkommen_ich",      "NUMERIC DEFAULT 0"),
+        ("renten_einstellungen", "erwerbseinkommen_ehefrau",  "NUMERIC DEFAULT 0"),
+        ("renten_einstellungen", "hinterbliebene_bedarf_pct", "NUMERIC DEFAULT 75"),
+        ("renten_einstellungen", "risikoleben_ich",           "NUMERIC DEFAULT 0"),
+        ("renten_einstellungen", "risikoleben_ich_bis",       "DATE"),
+        ("renten_einstellungen", "risikoleben_ehefrau",       "NUMERIC DEFAULT 0"),
+        ("renten_einstellungen", "risikoleben_ehefrau_bis",   "DATE"),
+        ("rentenbausteine",      "em_rente_monatlich",        "NUMERIC"),
+        ("rentenbausteine",      "hinterbliebenen_pct",       "NUMERIC"),
+        ("rentenbausteine",      "todesfall_kapital",         "NUMERIC"),
         ("rentenbausteine",      "eingezahlte_beitraege",     "NUMERIC DEFAULT 0"),
     ]
     with engine.connect() as conn:
