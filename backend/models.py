@@ -504,6 +504,10 @@ class RentenEinstellungen(Base):
     kv_status_ehefrau = Column(String, default='kvdr')
     kv_beitrag_privat_ich = Column(Numeric, default=0)
     kv_beitrag_privat_ehefrau = Column(Numeric, default=0)
+    start_vermoegen = Column(Numeric, default=0)       # für den Ruhestand vorgesehen, heute
+    sparrate_monatlich = Column(Numeric, default=0)    # bis zum Rentenbeginn, heutige Euro
+    rendite_pess_pct = Column(Numeric, default=1)
+    rendite_opt_pct = Column(Numeric, default=5)
     aktualisiert_am = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
 
@@ -528,6 +532,8 @@ class Rentenbaustein(Base):
     kv_art = Column(String)         # leer → Standard der Schicht
     wertbasis = Column(String)      # heute | nominal, leer → Standard der Schicht
     eingezahlte_beitraege = Column(Numeric, default=0)
+    rente_bisher_monatlich = Column(Numeric)   # bereits erreichte Anwartschaft (DRV)
+    kapital_alternativ = Column(Numeric)       # Kapitalwahlrecht: Betrag statt Rente
     stand_datum = Column(Date)     # Datum der Renteninfo / Standmitteilung
     notiz = Column(String)
     aktualisiert_am = Column(DateTime, default=lambda: datetime.now(timezone.utc))

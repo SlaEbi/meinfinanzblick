@@ -6252,6 +6252,7 @@ async function renderRente() {
   renderRenteKpis();
   renderRenteEreignisse();
   renderRenteChart();
+  renderRenteSzenarien();
 }
 
 function renderRenteKpis() {
@@ -6303,6 +6304,21 @@ function renderRenteKpis() {
       <div class="value">${fmt.eurKurz(k.kapitalbedarf)}</div>
       <div class="hint mono">für ${jahre} Jahre · ${rpPct(e.entnahme_zins_pct)} Zins, real ${rpPct(k.realzins_pct)}
         ${Number(k.kapital_aus_auszahlungen) > 0 ? `<span class="rp-sub">nach Kapitalauszahlungen (netto) noch ${fmt.eurKurz(k.kapital_restbedarf)}</span>` : ''}
+      </div>
+    </div>` + rpVermoegenKarte();
+}
+
+function rpVermoegenKarte() {
+  const neutral = rpPrognose.szenarien?.vermoegen?.find(v => v.name === 'neutral');
+  if (!neutral) return '';
+  const e = state.rente.einstellungen ?? {};
+  const ok = !neutral.erschoepft_alter;
+  return `
+    <div class="stat-card ${ok ? 'stat-card--green' : 'stat-card--red'}">
+      <div class="label">Vermögen reicht</div>
+      <div class="value">${ok ? `bis ${e.planungsende_alter ?? 95}+` : `bis ${neutral.erschoepft_alter}`}</div>
+      <div class="hint mono">bei ${rpPct(neutral.rendite_pct)} Rendite
+        <span class="rp-sub">${ok ? `Rest mit ${e.planungsende_alter ?? 95}: ${fmt.eurKurz(neutral.rest_ende)}` : `ab ${rpMonat(neutral.erschoepft)} aufgebraucht`}</span>
       </div>
     </div>`;
 }
@@ -6391,7 +6407,7 @@ function renderRenteChart() {
   const p = rpPrognose;
   if (!p) return;
   const nominal = rpBasis === 'nominal';
-  document.querySelectorAll('.rp-switch-btn').forEach(b => {
+  document.querySelectorAll('.rp-switch-btn[data-rp-basis]').forEach(b => {
     const an = b.dataset.rpBasis === rpBasis;
     b.classList.toggle('active', an);
     b.setAttribute('aria-selected', an ? 'true' : 'false');
@@ -6483,9 +6499,151 @@ function renderRenteChart() {
 document.addEventListener('click', (ev) => {
   const btn = ev.target.closest('.rp-switch-btn');
   if (!btn) return;
-  rpBasis = btn.dataset.rpBasis;
-  renderRenteChart();
+  if (btn.dataset.rpBasis) { rpBasis = btn.dataset.rpBasis; renderRenteChart(); }
+  if (btn.dataset.rpPerson) { rpBeginnPerson = btn.dataset.rpPerson; renderRenteBeginnTabelle(); }
 });
+
+// ── Szenarien ──
+
+const RP_SZ_FARBE = { pessimistisch: '#F87171', neutral: '#4DA8E0', optimistisch: '#4ADE80' };
+const RP_SZ_LABEL = { pessimistisch: 'Pessimistisch', neutral: 'Neutral', optimistisch: 'Optimistisch' };
+let rpBeginnPerson = 'ich';
+
+const rpPlanEnde = () => state.rente.einstellungen?.planungsende_alter ?? 95;
+const rpReicht = (alter, rest) => alter
+  ? `<span class="rp-warn">bis Alter ${alter}</span>`
+  : `<span class="rp-ok">bis ${rpPlanEnde()}+</span><span class="rp-sub">Rest ${fmt.eurKurz(rest)}</span>`;
+
+function renderRenteSzenarien() {
+  const sz = rpPrognose?.szenarien;
+  const box = document.getElementById('rp-szenarien');
+  if (!sz?.vermoegen) { box.style.display = 'none'; return; }
+  box.style.display = '';
+
+  document.getElementById('rp-vermoegen-szenarien').innerHTML = sz.vermoegen.map(v => `
+    <div class="rp-szen" style="border-left-color:${RP_SZ_FARBE[v.name]}">
+      <div class="rp-szen-name">${RP_SZ_LABEL[v.name]} · ${rpPct(v.rendite_pct)} p. a.</div>
+      <div class="rp-szen-wert">${v.erschoepft_alter ? `reicht bis ${v.erschoepft_alter}` : `reicht bis ${rpPlanEnde()}+`}</div>
+      <div class="rp-szen-detail">bei Rentenbeginn ${fmt.eurKurz(v.bei_rentenbeginn)}
+        · ${v.erschoepft_alter ? `leer ab ${rpMonat(v.erschoepft)}` : `Rest ${fmt.eurKurz(v.rest_ende)}`}</div>
+    </div>`).join('');
+
+  renderRenteVermoegenChart(sz.vermoegen);
+  renderRenteBeginnTabelle();
+  renderRenteKapitalwahl(sz.kapitalwahl ?? []);
+}
+
+function renderRenteVermoegenChart(szenarien) {
+  if (state.charts.renteVermoegen) state.charts.renteVermoegen.destroy();
+  const theme = chartTheme();
+  const mono = { family: "'JetBrains Mono', monospace", size: 10 };
+  const labels = szenarien[0].jahre.map(j => String(j.jahr));
+  const geb = new Date(state.rente.einstellungen?.geburtsdatum_ich).getFullYear();
+  state.charts.renteVermoegen = new Chart(document.getElementById('chart-rente-vermoegen').getContext('2d'), {
+    type: 'line',
+    data: {
+      labels,
+      datasets: szenarien.map(v => ({
+        label: `${RP_SZ_LABEL[v.name]} (${rpPct(v.rendite_pct)})`,
+        data: v.jahre.map(j => Number(j.wert)),
+        borderColor: RP_SZ_FARBE[v.name],
+        backgroundColor: RP_SZ_FARBE[v.name],
+        borderWidth: v.name === 'neutral' ? 2 : 1.5,
+        borderDash: v.name === 'neutral' ? [] : [4, 4],
+        pointRadius: 0, pointHoverRadius: 3, tension: 0.2,
+      })),
+    },
+    options: {
+      maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { labels: { font: mono, color: theme.grey, boxWidth: 10 } },
+        tooltip: {
+          bodyFont: mono,
+          callbacks: {
+            title: (items) => `${items[0].label} · ich ${Number(items[0].label) - geb}`,
+            label: (ctx) => ` ${ctx.dataset.label}: ${fmt.eurKurz(ctx.raw)}`,
+          },
+        },
+      },
+      scales: {
+        x: { ticks: { font: mono, color: theme.grey, maxRotation: 0, autoSkipPadding: 8 }, grid: { display: false } },
+        y: {
+          beginAtZero: true,
+          ticks: { font: mono, color: theme.grey, callback: (v) => fmt.eurKurz(v) },
+          grid: { color: theme.grid }, border: { dash: [4, 4] },
+        },
+      },
+    },
+  });
+}
+
+function renderRenteBeginnTabelle() {
+  const alle = rpPrognose?.szenarien?.rentenbeginn ?? {};
+  const personen = Object.keys(alle).filter(k => alle[k]?.length);
+  if (!personen.includes(rpBeginnPerson)) rpBeginnPerson = personen[0] ?? 'ich';
+  const sw = document.getElementById('rp-beginn-switch');
+  sw.style.display = personen.length > 1 ? '' : 'none';
+  sw.innerHTML = personen.map(k => `
+    <button class="rp-switch-btn${k === rpBeginnPerson ? ' active' : ''}" data-rp-person="${k}" role="tab"
+      aria-selected="${k === rpBeginnPerson}">${k === 'ich' ? 'Mein Beginn' : 'Beginn Ehefrau'}</button>`).join('');
+
+  const zeilen = alle[rpBeginnPerson] ?? [];
+  const tbody = document.getElementById('rp-beginn-tbody');
+  if (!zeilen.length) {
+    tbody.innerHTML = '<tr><td colspan="7" class="text-muted" style="text-align:center;padding:2rem">Keine Daten</td></tr>';
+    return;
+  }
+  const bester = Math.max(...zeilen.map(z => Number(z.netto_lebenszeit)));
+  tbody.innerHTML = zeilen.map(z => {
+    const diff = Number(z.zugangsfaktor_pct) - 100;
+    return `
+      <tr class="${z.ist_aktuell ? 'rp-row-aktuell' : ''}">
+        <td class="mono"><strong>${z.alter}</strong> · ${rpMonat(z.rentenbeginn)}
+          ${z.ist_aktuell ? '<span class="rp-tag rp-tag--aktuell">geplant</span>' : ''}
+          ${z.ist_regelalter ? '<span class="rp-tag">Regelalter</span>' : ''}</td>
+        <td class="right mono">${diff ? `<span class="${diff < 0 ? 'rp-warn' : 'rp-ok'}">${diff > 0 ? '+' : '−'}${rpPct(Math.abs(diff))}</span>` : '±0 %'}</td>
+        <td class="right mono">${fmt.eurKurz(z.netto_monatlich)}</td>
+        <td class="right mono">${Number(z.luecke_monatlich) ? fmt.eurKurz(z.luecke_monatlich) : '—'}</td>
+        <td class="right mono">${fmt.eurKurz(z.vermoegen_bei_rentenbeginn)}</td>
+        <td class="mono">${rpReicht(z.erschoepft_alter, z.rest_ende)}</td>
+        <td class="right mono">${fmt.eurKurz(z.netto_lebenszeit)}${Number(z.netto_lebenszeit) === bester ? '<span class="rp-sub">höchster Wert</span>' : ''}</td>
+      </tr>`;
+  }).join('');
+}
+
+function renderRenteKapitalwahl(liste) {
+  const el = document.getElementById('rp-kapitalwahl');
+  if (!liste.length) { el.innerHTML = ''; return; }
+  el.innerHTML = `
+    <div class="chart-title" style="margin-bottom:var(--space-4)">Kapital oder Rente?</div>
+    <div class="rp-kw-grid">${liste.map(k => {
+      const fazit = k.break_even_alter
+        ? `Bis etwa Alter <strong class="mono">${k.break_even_alter}</strong> liegt das Vermögen mit Kapitalwahl vorn, danach mit der Rente. Wer älter wird, fährt mit der Rente besser.`
+        : `Das Vermögen mit Kapitalwahl liegt bis Alter ${rpPlanEnde()} vorn. Bei dieser Rendite ist das Kapital rechnerisch im Vorteil, die Rente sichert dafür ein längeres Leben ab.`;
+      return `
+      <div class="card">
+        <div class="chart-title">${escapeHtml(k.bezeichnung)}</div>
+        <div class="chart-subtitle">${RP_PERSON[k.person]} · ab ${rpMonat(k.beginn)} · heutige Kaufkraft</div>
+        <div class="rp-kw-vergleich">
+          <div class="rp-szen" style="border-left-color:#4DA8E0">
+            <div class="rp-szen-name">Rente</div>
+            <div class="rp-szen-wert">${fmt.eurKurz(k.rente_netto_monatlich)} <span class="hv-einheit">mtl. netto</span></div>
+            <div class="rp-szen-detail">bis ${rpPlanEnde()} gesamt ${fmt.eurKurz(k.rente_netto_summe)}</div>
+            <div class="rp-szen-detail">Vermögen: ${k.erschoepft_alter_rente ? `leer mit ${k.erschoepft_alter_rente}` : `Rest ${fmt.eurKurz(k.rest_ende_rente)}`}</div>
+          </div>
+          <div class="rp-szen" style="border-left-color:#F0A030">
+            <div class="rp-szen-name">Kapital</div>
+            <div class="rp-szen-wert">${fmt.eurKurz(k.kapital_netto_real)} <span class="hv-einheit">netto</span></div>
+            <div class="rp-szen-detail">brutto ${fmt.eurKurz(k.kapital_brutto)} nominal · Steuer ${fmt.eurKurz(k.kapital_steuer_real)}</div>
+            ${Number(k.kapital_kv_real) ? `<div class="rp-szen-detail">KV/PV-Mehrbelastung ${fmt.eurKurz(k.kapital_kv_real)} (10 Jahre)</div>` : ''}
+            <div class="rp-szen-detail">Vermögen: ${k.erschoepft_alter_kapital ? `leer mit ${k.erschoepft_alter_kapital}` : `Rest ${fmt.eurKurz(k.rest_ende_kapital)}`}</div>
+          </div>
+        </div>
+        <div class="rp-kw-fazit">${fazit}</div>
+      </div>`;
+    }).join('')}</div>`;
+}
 
 // ── Eckdaten ──
 
@@ -6557,11 +6715,35 @@ window.openRentenEinstellungen = function() {
         <label class="form-label">Inflation (% p. a.)</label>
         <input id="f-rp-inflation" class="form-input mono" type="number" min="-2" max="15" step="0.1" value="${w(e.inflation_pct ?? 2)}">
       </div>
+    </div>
+
+    <div class="form-section-head">Vermögen für den Ruhestand</div>
+    <div class="form-row">
       <div class="form-group">
-        <label class="form-label">Zins auf Rücklagen (% p. a.)</label>
-        <input id="f-rp-zins" class="form-input mono" type="number" min="-5" max="15" step="0.1" value="${w(e.entnahme_zins_pct ?? 2)}">
+        <label class="form-label">Heute vorhanden (€)</label>
+        <input id="f-rp-startverm" class="form-input mono" type="number" min="0" step="1000" value="${w(e.start_vermoegen || '')}">
+        <p class="form-hint"><a href="#" onclick="rpVermoegenUebernehmen(); return false">Konten + Depots übernehmen</a> (${fmt.eurKurz(rpVermoegenHeute())})</p>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Sparrate bis Rentenbeginn (€ mtl.)</label>
+        <input id="f-rp-sparrate" class="form-input mono" type="number" min="0" step="50" value="${w(e.sparrate_monatlich || '')}">
       </div>
     </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">Rendite pessimistisch (%)</label>
+        <input id="f-rp-rpess" class="form-input mono" type="number" min="-10" max="20" step="0.1" value="${w(e.rendite_pess_pct ?? 1)}">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Rendite neutral (%)</label>
+        <input id="f-rp-zins" class="form-input mono" type="number" min="-5" max="15" step="0.1" value="${w(e.entnahme_zins_pct ?? 3)}">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Rendite optimistisch (%)</label>
+        <input id="f-rp-ropt" class="form-input mono" type="number" min="-10" max="20" step="0.1" value="${w(e.rendite_opt_pct ?? 5)}">
+      </div>
+    </div>
+    <p class="form-hint">Renditen nominal p. a., nach Kosten. Die neutrale Rendite gilt auch für den Kapitalbedarf.</p>
 
     <div class="form-section-head">Steuer &amp; Krankenversicherung im Ruhestand</div>
     <div class="form-row">
@@ -6612,6 +6794,10 @@ async function submitRentenEinstellungen() {
     kv_status_ehefrau:         v('f-rp-kv-ehefrau'),
     kv_beitrag_privat_ich:     n('f-rp-pkv-ich') ?? 0,
     kv_beitrag_privat_ehefrau: n('f-rp-pkv-ehefrau') ?? 0,
+    start_vermoegen:           n('f-rp-startverm') ?? 0,
+    sparrate_monatlich:        n('f-rp-sparrate') ?? 0,
+    rendite_pess_pct:          n('f-rp-rpess') ?? 0,
+    rendite_opt_pct:           n('f-rp-ropt') ?? 0,
   };
   if (!data.geburtsdatum_ich) return toast('Bitte dein Geburtsdatum angeben.');
   try {
@@ -6621,6 +6807,14 @@ async function submitRentenEinstellungen() {
     renderRente();
   } catch (e) { toast(e.message); }
 }
+
+function rpVermoegenHeute() {
+  const nw = state.networth?.aktuell ?? {};
+  return Math.round(Number(nw.summe_konten ?? 0) + Number(nw.summe_depots ?? 0));
+}
+window.rpVermoegenUebernehmen = function() {
+  document.getElementById('f-rp-startverm').value = rpVermoegenHeute();
+};
 
 // ── Bausteine ──
 
@@ -6699,6 +6893,18 @@ window.openRentenbausteinForm = function(id = null) {
         <div class="form-group">
           <label class="form-label">davon garantiert (€)</label>
           <input id="f-rp-garantiert" class="form-input mono" type="number" min="0" step="any" value="${w(b?.rente_garantiert_monatlich)}">
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Bereits erreichte Rente (€)</label>
+          <input id="f-rp-bisher" class="form-input mono" type="number" min="0" step="any" value="${w(b?.rente_bisher_monatlich)}">
+          <p class="form-hint">Nur gesetzliche Rente: Wert aus der Renteninfo, für die Rechnung bei früherem oder späterem Rentenbeginn</p>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Kapitalwahlrecht: Kapital statt Rente (€)</label>
+          <input id="f-rp-kapalt" class="form-input mono" type="number" min="0" step="any" value="${w(b?.kapital_alternativ)}">
+          <p class="form-hint">Leer, wenn es keine Kapitaloption gibt</p>
         </div>
       </div>
       <div class="form-group">
@@ -6785,6 +6991,8 @@ async function submitRentenbaustein() {
     ende:                       kapital ? null : (v('f-rp-ende-datum') || null),
     dynamik_pct:                kapital ? 0 : (n('f-rp-dynamik') ?? 0),
     wertbasis:                  kapital ? null : (v('f-rp-wertbasis') || null),
+    rente_bisher_monatlich:     kapital ? null : n('f-rp-bisher'),
+    kapital_alternativ:         kapital ? null : n('f-rp-kapalt'),
     steuerart:                  v('f-rp-steuer') || null,
     kv_art:                     v('f-rp-kvart') || null,
     stand_datum:                v('f-rp-stand') || null,

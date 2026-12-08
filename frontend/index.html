@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>MeinFinanzblick</title>
   <link rel="stylesheet" href="/css/tokens.css?v=10">
-  <link rel="stylesheet" href="/css/app.css?v=57">
+  <link rel="stylesheet" href="/css/app.css?v=58">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
 </head>
 <body>
@@ -1269,6 +1269,50 @@
           <tbody id="rp-tbody"></tbody>
         </table>
       </div>
+
+      <div id="rp-szenarien" class="rp-szenarien">
+        <h3 class="rp-section-title">Szenarien</h3>
+        <div class="chart-grid rp-grid">
+          <div class="chart-card">
+            <div class="chart-title">Vermögen im Ruhestand</div>
+            <div class="chart-subtitle">heutige Kaufkraft · Ansparen bis Rentenbeginn, danach Entnahme der Netto-Lücke</div>
+            <div class="chart-canvas-wrap rp-canvas-wrap">
+              <canvas id="chart-rente-vermoegen"></canvas>
+            </div>
+          </div>
+          <div class="chart-card">
+            <div class="chart-title">Renditeannahmen</div>
+            <div class="chart-subtitle">Wie lange reicht das Geld?</div>
+            <div id="rp-vermoegen-szenarien" class="rp-szen-liste"></div>
+          </div>
+        </div>
+
+        <div class="card rp-beginn-card" style="padding:0">
+          <div class="rp-card-head">
+            <div>
+              <div class="chart-title">Rentenbeginn im Vergleich</div>
+              <div class="chart-subtitle" id="rp-beginn-subtitle">Abschlag 0,3 % je Monat vor, Zuschlag 0,5 % je Monat nach der Regelaltersgrenze</div>
+            </div>
+            <div class="rp-switch" id="rp-beginn-switch" role="tablist" aria-label="Person"></div>
+          </div>
+          <table class="data-table rp-table">
+            <thead>
+              <tr>
+                <th>Beginn mit</th>
+                <th class="right">Rente in %</th>
+                <th class="right">Netto mtl.</th>
+                <th class="right">Lücke mtl.</th>
+                <th class="right" title="Stand beim ersten Rentenbeginn im Haushalt">Vermögen bei 1. Rentenbeginn</th>
+                <th>Geld reicht</th>
+                <th class="right">Netto-Renten gesamt</th>
+              </tr>
+            </thead>
+            <tbody id="rp-beginn-tbody"></tbody>
+          </table>
+        </div>
+
+        <div id="rp-kapitalwahl"></div>
+      </div>
     </section>
 
     <!-- ────────────────── Hausverbrauch ────────────────── -->
@@ -1472,7 +1516,7 @@
 <!-- ── Toasts ── -->
 <div id="toast-container" class="toast-container"></div>
 
-<script type="module" src="/js/app.js?v=135"></script>
+<script type="module" src="/js/app.js?v=136"></script>
 
 
 </body>

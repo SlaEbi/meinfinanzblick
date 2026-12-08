@@ -11,6 +11,7 @@ from ..schemas import (
     RentenbausteinCreate, RentenbausteinResponse, RentenPrognoseRequest,
 )
 from ..services import rente as svc
+from ..services import rente_szenarien as sz
 
 router = APIRouter(prefix='/rente', tags=['Rente'])
 
@@ -107,6 +108,7 @@ def berechne_prognose(req: RentenPrognoseRequest):
             kapital_betrag=_d(b.kapital_betrag), beginn=b.beginn, ende=b.ende,
             dynamik_pct=_d(b.dynamik_pct), steuerart=b.steuerart, kv_art=b.kv_art,
             eingezahlte_beitraege=_d(b.eingezahlte_beitraege), wertbasis=b.wertbasis,
+            rente_bisher_monatlich=_d(b.rente_bisher_monatlich), kapital_alternativ=_d(b.kapital_alternativ),
         )
         for b in req.bausteine
     ]
@@ -115,9 +117,22 @@ def berechne_prognose(req: RentenPrognoseRequest):
         kv_zusatz_pct=_d(e.kv_zusatz_pct), pv_satz_pct=_d(e.pv_satz_pct),
         kirchensteuer_pct=_d(e.kirchensteuer_pct),
     )
-    p = svc.prognose(personen, bausteine, _d(e.bedarf_monatlich), e.planungsende_alter,
-                     annahmen, date.today())
+    rahmen = sz.Rahmen(
+        personen=personen, bausteine=bausteine, bedarf=_d(e.bedarf_monatlich),
+        planungsende_alter=e.planungsende_alter, annahmen=annahmen, heute=date.today(),
+        start_vermoegen=_d(e.start_vermoegen), sparrate=_d(e.sparrate_monatlich),
+        rendite_pess_pct=_d(e.rendite_pess_pct), rendite_opt_pct=_d(e.rendite_opt_pct),
+    )
+    p = rahmen.rechne()
+    szenarien = {}
+    if p.kennzahlen is not None:
+        szenarien = {
+            'vermoegen': sz.vermoegen_szenarien(rahmen, p),
+            'rentenbeginn': {k: sz.rentenbeginn_szenarien(rahmen, k) for k in personen if personen[k]},
+            'kapitalwahl': sz.kapitalwahl(rahmen, p),
+        }
     return {
+        'szenarien': szenarien,
         'personen': p.personen,
         'jahre': p.jahre,
         'kapitalauszahlungen': p.kapitalauszahlungen,

@@ -60,7 +60,8 @@ def _beispiel():
     personen = {'ich': Person(date(1978, 5, 15)), 'ehefrau': Person(date(1980, 1, 1), 65)}
     bausteine = [
         Baustein(1, 'DRV', 'ich', 'gesetzlich', rente_monatlich=D(2000)),
-        Baustein(2, 'DRV Ehefrau', 'ehefrau', 'gesetzlich', rente_monatlich=D(1000)),
+        # fester Beginn → kein Abschlag (der wird separat getestet)
+        Baustein(2, 'DRV Ehefrau', 'ehefrau', 'gesetzlich', rente_monatlich=D(1000), beginn=date(2045, 1, 1)),
         Baustein(3, 'Kapital-LV', 'ich', 'privat', auszahlung='kapital', kapital_betrag=D(50000)),
     ]
     return personen, bausteine
@@ -209,3 +210,97 @@ def test_wertbasis_heute_haelt_kaufkraft_bis_rentenbeginn():
     assert D(1950) < zeile["quellen"][1] < D(2000)
     # Der feste Betrag ist real schon 2046 auf ~2/3 geschrumpft
     assert zeile['quellen'][2] < D(340)
+
+
+# ── Phase C: Abschläge, Szenarien, Kapitalwahl ──
+
+from backend.services.rente import gesetzliche_rente_angepasst, zugangsfaktor
+from backend.services.rente_szenarien import (
+    Rahmen, break_even_jahr, kapitalwahl, real_monatszins, rentenbeginn_szenarien,
+    vermoegen_szenarien, vermoegensverlauf,
+)
+
+
+def test_zugangsfaktor():
+    assert zugangsfaktor(-48) == D('0.856')      # mit 63 statt 67: −14,4 %
+    assert zugangsfaktor(0) == 1
+    assert zugangsfaktor(12) == D('1.06')        # ein Jahr später: +6 %
+
+
+def test_gesetzliche_rente_mit_fehlenden_beitragsjahren():
+    # 2000 € zur Regelaltersgrenze, 1200 € schon erreicht, noch 200 Monate bis dahin:
+    # 4 €/Monat Zuwachs → 48 Monate früher fehlen 192 €, dann −14,4 %
+    assert gesetzliche_rente_angepasst(D(2000), D(1200), -48, 200) == (D(2000) - 192) * D('0.856')
+    # Ohne bekannte Anwartschaft nur der Zugangsfaktor
+    assert gesetzliche_rente_angepasst(D(2000), D(0), -24, 200) == D(2000) * D('0.928')
+
+
+def test_frueher_rentenbeginn_mindert_gesetzliche_rente():
+    bausteine = [Baustein(1, 'DRV', 'ich', 'gesetzlich', rente_monatlich=D(2000))]
+    p67 = prognose({'ich': Person(date(1978, 5, 15))}, bausteine, D(0), 90, BRUTTO, date(2026, 12, 8))
+    p63 = prognose({'ich': Person(date(1978, 5, 15), 63)}, bausteine, D(0), 90, BRUTTO, date(2026, 12, 8))
+    assert p63.personen['ich']['zugangsfaktor_pct'] == D('85.60')
+    assert p63.kennzahlen['brutto_monatlich'] == D(2000) * D('0.856')
+    assert p67.kennzahlen['brutto_monatlich'] == D(2000)
+
+
+def test_realzins():
+    assert abs(real_monatszins(D(2), D(2))) < D('1e-20')
+    assert abs((1 + real_monatszins(D('5.06'), D(2))) ** 12 - D('1.03')) < D('1e-12')
+
+
+def _rahmen(**kw):
+    return Rahmen(
+        personen={'ich': Person(date(1978, 5, 15))},
+        bausteine=[Baustein(1, 'DRV', 'ich', 'gesetzlich', rente_monatlich=D(2000))],
+        bedarf=D(2500), planungsende_alter=90, annahmen=Annahmen(netto=False, zins_pct=D(0)),
+        heute=date(2026, 12, 8), **kw)
+
+
+def test_vermoegen_ohne_zins_ansparen_und_entnehmen():
+    r = _rahmen(start_vermoegen=D(10000), sparrate=D(500))
+    p = r.rechne()
+    v = vermoegensverlauf(p, D(10000), D(500), D(0), D(0), r.heute)
+    # 12/2026 bis 05/2045 = 222 Monate Sparen
+    assert v.bei_rentenbeginn == D(10000) + 222 * 500
+    # 500 € Lücke je Monat → 121.000 € decken 242 Monate (06/2045–07/2065), ab 08/2065 fehlt Geld
+    assert v.erschoepft == date(2065, 8, 1)
+    assert v.rest_ende == 0
+
+
+def test_vermoegen_szenarien_reihenfolge():
+    r = _rahmen(start_vermoegen=D(100000), sparrate=D(0), rendite_pess_pct=D(-1), rendite_opt_pct=D(4))
+    sz = vermoegen_szenarien(r, r.rechne())
+    assert [s['name'] for s in sz] == ['pessimistisch', 'neutral', 'optimistisch']
+    assert sz[0]['bei_rentenbeginn'] < sz[1]['bei_rentenbeginn'] < sz[2]['bei_rentenbeginn']
+
+
+def test_rentenbeginn_szenarien():
+    r = _rahmen(start_vermoegen=D(0))
+    zeilen = rentenbeginn_szenarien(r, 'ich')
+    assert [z['alter'] for z in zeilen] == list(range(63, 71))
+    z63, z67, z70 = zeilen[0], zeilen[4], zeilen[7]
+    assert z67['ist_regelalter'] and z67['ist_aktuell']
+    assert z63['zugangsfaktor_pct'] == D('85.60') and z70['zugangsfaktor_pct'] == D('118.00')
+    assert z63['netto_monatlich'] < z67['netto_monatlich'] < z70['netto_monatlich']
+
+
+def test_break_even_jahr():
+    rente = {2045: D(0), 2050: D(40000), 2060: D(90000)}
+    kapital = {2045: D(60000), 2050: D(70000), 2060: D(85000)}
+    assert break_even_jahr(rente, kapital, 2045) == 2060
+    assert break_even_jahr(rente, {j: v + 10 ** 6 for j, v in kapital.items()}, 2045) is None
+
+
+def test_kapitalwahl():
+    b = Baustein(2, 'bAV', 'ich', 'betrieblich', rente_monatlich=D(500), kapital_alternativ=D(90000))
+    r = _rahmen()
+    r.bausteine = r.bausteine + [b]
+    r.annahmen = Annahmen(zins_pct=D(0))
+    erg = kapitalwahl(r, r.rechne())
+    assert len(erg) == 1
+    k = erg[0]
+    assert k['kapital_steuer_real'] > 0                        # Fünftelregelung greift
+    assert 0 < k['rente_netto_monatlich'] < 500
+    assert k['break_even_alter'] is not None and 67 < k['break_even_alter'] < 90
+    assert k['kapital_kv_real'] >= 0

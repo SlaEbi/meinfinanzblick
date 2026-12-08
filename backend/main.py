@@ -72,6 +72,12 @@ def _migrate():
         ("rentenbausteine",      "steuerart",                 "TEXT"),
         ("rentenbausteine",      "kv_art",                    "TEXT"),
         ("rentenbausteine",      "wertbasis",                 "TEXT"),
+        ("rentenbausteine",      "rente_bisher_monatlich",    "NUMERIC"),
+        ("rentenbausteine",      "kapital_alternativ",        "NUMERIC"),
+        ("renten_einstellungen", "start_vermoegen",           "NUMERIC DEFAULT 0"),
+        ("renten_einstellungen", "sparrate_monatlich",        "NUMERIC DEFAULT 0"),
+        ("renten_einstellungen", "rendite_pess_pct",          "NUMERIC DEFAULT 1"),
+        ("renten_einstellungen", "rendite_opt_pct",           "NUMERIC DEFAULT 5"),
         ("rentenbausteine",      "eingezahlte_beitraege",     "NUMERIC DEFAULT 0"),
     ]
     with engine.connect() as conn:

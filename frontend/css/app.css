@@ -3431,3 +3431,59 @@ body.demo-mode #backup-zip-link {
 @media (max-width: 1024px) {
   .rp-grid { grid-template-columns: 1fr; }
 }
+
+/* Rentenplanung — Szenarien (Phase C) */
+.rp-szenarien { margin-top: clamp(3rem, 6vw, 5rem); }
+.rp-section-title {
+  font-size: var(--text-lg, 1.125rem);
+  margin: 0 0 var(--space-4);
+}
+.rp-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+  padding: var(--space-6) var(--space-6) 0;
+}
+.rp-beginn-card { margin-bottom: var(--space-8); }
+.rp-table tr.rp-row-aktuell td { background: var(--ink-wash); }
+.rp-table tr.rp-row-aktuell td:first-child { box-shadow: inset 3px 0 0 var(--seal-red); }
+.rp-tag {
+  display: inline-block;
+  margin-left: var(--space-2);
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--wash-grey);
+  border: 1px solid var(--ink-wash);
+  border-radius: 20px;
+  padding: 1px 6px;
+}
+.rp-tag--aktuell { color: var(--seal-red); border-color: var(--seal-red); }
+.rp-ok   { color: #4ADE80; }
+.rp-warn { color: #F87171; }
+
+.rp-szen-liste { display: flex; flex-direction: column; gap: var(--space-4); }
+.rp-szen {
+  border-left: 3px solid var(--wash-grey);
+  padding-left: var(--space-4);
+}
+.rp-szen-name { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--wash-grey); text-transform: uppercase; letter-spacing: 0.06em; }
+.rp-szen-wert { font-family: var(--font-mono); font-size: 1.25rem; font-weight: 600; }
+.rp-szen-detail { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--wash-grey); }
+
+.rp-kw-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: var(--space-4);
+  margin-bottom: var(--space-8);
+}
+.rp-kw-vergleich {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-4);
+  margin: var(--space-4) 0;
+}
+.rp-kw-fazit { font-size: var(--text-sm); border-top: 1px solid var(--ink-wash); padding-top: var(--space-3); }

@@ -79,6 +79,29 @@ def rentenbeginn(geburtsdatum: date, alter_jahre: int, alter_monate: int = 0) ->
     return _add_months(_monatserster(vollendung), 1)
 
 
+def zugangsfaktor(monate_abweichung: int) -> D:
+    """Zugangsfaktor der gesetzlichen Rente (§ 77 SGB VI): 0,3 % Abschlag je Monat
+    vor der Regelaltersgrenze, 0,5 % Zuschlag je Monat danach."""
+    if monate_abweichung < 0:
+        return 1 + D('0.003') * monate_abweichung
+    return 1 + D('0.005') * monate_abweichung
+
+
+def gesetzliche_rente_angepasst(rente_rag: D, rente_bisher: D, monate_abweichung: int,
+                                monate_bis_rag: int) -> D:
+    """Gesetzliche Rente bei Beginn abweichend von der Regelaltersgrenze.
+
+    rente_rag   — Prognose der Renteninfo zur Regelaltersgrenze (heutige Werte)
+    rente_bisher — bereits erreichte Anwartschaft; ist sie bekannt, fehlen bzw. kommen
+                   bei früherem/späterem Beginn die anteiligen Beitragsmonate dazu.
+    """
+    basis = D(rente_rag)
+    if rente_bisher and monate_abweichung and monate_bis_rag > 0:
+        zuwachs_je_monat = (D(rente_rag) - D(rente_bisher)) / monate_bis_rag
+        basis = max(D(rente_bisher), basis + zuwachs_je_monat * monate_abweichung)
+    return basis * zugangsfaktor(monate_abweichung)
+
+
 def barwert_monatsrente(rente: D, zins_pa: D, monate: int) -> D:
     """Kapital, das eine monatliche Entnahme `rente` über `monate` Monate trägt
     (nachschüssig, monatliche Verzinsung zins_pa/12 — exakt die Umkehrung von
@@ -183,6 +206,8 @@ class Baustein:
     kv_art: Optional[str] = None         # None → Standard der Schicht
     eingezahlte_beitraege: D = D(0)      # für Ertragsermittlung bei Kapital-LV
     wertbasis: Optional[str] = None      # None → Standard der Schicht ('heute' | 'nominal')
+    rente_bisher_monatlich: D = D(0)     # bereits erreichte Anwartschaft (DRV-Renteninfo)
+    kapital_alternativ: D = D(0)         # Kapitalbetrag bei Ausübung des Kapitalwahlrechts
 
     @property
     def basis(self) -> str:
@@ -220,6 +245,12 @@ class Prognose:
     ereignisse: list = field(default_factory=list)
     kennzahlen: Optional[dict] = None
     hinweise: list = field(default_factory=list)
+    # Zwischenwerte für die Szenario-Rechnung (werden nicht ausgeliefert)
+    luecke_monat: dict = field(default_factory=dict, repr=False)
+    kapital_zufluss: list = field(default_factory=list, repr=False)   # (Monat, netto real)
+    erster_ruhestand: Optional[date] = None
+    voll_ruhestand: Optional[date] = None
+    ende_planung: Optional[date] = None
 
 
 # ── Bausteine im Zeitverlauf ─────────────────────────────────────────────────
@@ -334,6 +365,9 @@ def prognose(
             'regelaltersgrenze_jahre': rag[0],
             'regelaltersgrenze_monate': rag[1],
             'regelaltersgrenze_beginn': rentenbeginn(p.geburtsdatum, *rag),
+            'monate_abweichung': _monate_zwischen(rentenbeginn(p.geburtsdatum, *rag), p.rentenbeginn),
+            'zugangsfaktor_pct': _cent(zugangsfaktor(
+                _monate_zwischen(rentenbeginn(p.geburtsdatum, *rag), p.rentenbeginn)) * 100),
         }
         label = 'Mein Rentenbeginn' if key == 'ich' else 'Rentenbeginn Ehefrau'
         erg.ereignisse.append({'datum': p.rentenbeginn, 'titel': label, 'art': 'rentenbeginn', 'person': key})
@@ -355,11 +389,26 @@ def prognose(
                 erg.ereignisse.append({'datum': _monatserster(b.ende), 'titel': f'Ende {b.bezeichnung}',
                                        'art': 'ende', 'person': b.person})
 
+    # Gesetzliche Rente mit Abschlag/Zuschlag, wenn sie mit dem (abweichenden)
+    # Rentenbeginn der Person startet — die Renteninfo rechnet zur Regelaltersgrenze
+    def anpassen(b: Baustein) -> Baustein:
+        p = personen.get(b.person)
+        if b.schicht != 'gesetzlich' or b.beginn or p is None:
+            return b
+        rag_beginn = rentenbeginn(p.geburtsdatum, *regelaltersgrenze(p.geburtsdatum.year))
+        abw = _monate_zwischen(rag_beginn, p.rentenbeginn)
+        if not abw:
+            return b
+        neu = gesetzliche_rente_angepasst(D(b.rente_monatlich), D(b.rente_bisher_monatlich or 0), abw,
+                                          _monate_zwischen(heute_monat, rag_beginn))
+        return replace(b, rente_monatlich=neu)
+
     # Beträge in heutiger Kaufkraft auf den nominalen Anfangsbetrag zum Beginn hochrechnen
+    renten = [anpassen(b) for b in bausteine if b.auszahlung == 'rente' and b.id in starts]
     renten = [
         replace(b, rente_monatlich=D(b.rente_monatlich) * deflator(starts[b.id]))
         if b.basis == 'heute' else b
-        for b in bausteine if b.auszahlung == 'rente' and b.id in starts
+        for b in renten
     ]
     kapitale = [b for b in bausteine if b.auszahlung == 'kapital' and b.id in starts]
     freibetraege = {b.id: rentenfreibetrag(b, starts[b.id]) for b in renten if b.steuer == 'kohorte'}
@@ -512,6 +561,9 @@ def prognose(
         monat = _add_months(monat, 1)
     kapitalbedarf = _cent(kapitalbedarf)
     kapital_netto = sum((k_['netto_real'] for k_ in erg.kapitalauszahlungen), D(0))
+    erg.luecke_monat = luecke_monat
+    erg.kapital_zufluss = [(_monatserster(k_['datum']), k_['netto_real']) for k_ in erg.kapitalauszahlungen]
+    erg.erster_ruhestand, erg.voll_ruhestand, erg.ende_planung = erster_ruhestand, voll_ruhestand, ende_planung
 
     netto = zeile['netto'] if a.netto else zeile['summe']
     erg.kennzahlen = {

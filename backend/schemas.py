@@ -992,6 +992,10 @@ class RentenEinstellungenBase(BaseModel):
     kv_status_ehefrau: KvStatus = 'kvdr'
     kv_beitrag_privat_ich: float = Field(default=0, ge=0)
     kv_beitrag_privat_ehefrau: float = Field(default=0, ge=0)
+    start_vermoegen: float = Field(default=0, ge=0)
+    sparrate_monatlich: float = Field(default=0, ge=0)
+    rendite_pess_pct: float = Field(default=1, ge=-10, le=20)
+    rendite_opt_pct: float = Field(default=5, ge=-10, le=20)
 
 
 class RentenEinstellungenResponse(RentenEinstellungenBase):
@@ -1015,6 +1019,8 @@ class RentenbausteinBase(BaseModel):
     steuerart: Optional[RentenSteuerart] = None
     kv_art: Optional[RentenKvArt] = None
     wertbasis: Optional[Literal['heute', 'nominal']] = None
+    rente_bisher_monatlich: Optional[float] = Field(default=None, ge=0)
+    kapital_alternativ: Optional[float] = Field(default=None, ge=0)
     eingezahlte_beitraege: float = Field(default=0, ge=0)
     stand_datum: Optional[date] = None
     notiz: Optional[str] = None
