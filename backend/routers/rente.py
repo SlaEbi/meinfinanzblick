@@ -13,6 +13,7 @@ from ..schemas import (
 from ..services import rente as svc
 from ..services import rente_szenarien as sz
 from ..services import rente_hinterbliebene as hb
+from ..services import rente_montecarlo as mc
 
 router = APIRouter(prefix='/rente', tags=['Rente'])
 
@@ -168,3 +169,17 @@ def berechne_prognose(req: RentenPrognoseRequest):
         'kennzahlen': p.kennzahlen,
         'hinweise': p.hinweise,
     }
+
+
+@router.post('/montecarlo')
+def berechne_montecarlo(req: RentenPrognoseRequest):
+    """Monte-Carlo-Simulation des Vermögens; getrennt, weil sie länger rechnet."""
+    e = req.einstellungen
+    rahmen = rahmen_aus(e, req.bausteine)
+    p = rahmen.rechne()
+    if p.kennzahlen is None:
+        return {}
+    return mc.simulation(
+        p, rahmen.start_vermoegen, rahmen.sparrate, rahmen.annahmen.zins_pct, _d(e.volatilitaet_pct),
+        rahmen.annahmen.inflation_pct, rahmen.heute, rahmen.personen['ich'].geburtsdatum, rahmen.planungsende_alter,
+    )

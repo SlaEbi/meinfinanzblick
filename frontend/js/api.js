@@ -120,6 +120,7 @@ export const api = {
     update:           (id, data)  => request('PUT',    `/rente/bausteine/${id}`, data),
     delete:           (id)        => request('DELETE', `/rente/bausteine/${id}`),
     prognose:         (data)      => request('POST',   '/rente/prognose', data, { lesend: true }),
+    montecarlo:       (data)      => request('POST',   '/rente/montecarlo', data, { lesend: true }),
   },
 
   hausverbrauch: {

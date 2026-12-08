@@ -384,3 +384,65 @@ def test_kleine_witwenrente_wird_spaeter_gross():
     assert s['witwenrente_ohne_anrechnung'] == D(250)
     # Tod 2027 → Altersgrenze 46 J. 8 M., vollendet am 28.02.2037 → große Witwenrente ab 03/2037
     assert s['grosse_witwenrente_ab'] == date(2037, 3, 1)
+
+
+# ── Monte Carlo ──
+
+import math
+
+from backend.services.rente_montecarlo import lognormal_parameter, quantil, simulation
+
+
+def _mc(r, vol, sparrate=None, rendite=D(3), **kw):
+    p = r.rechne()
+    return simulation(p, r.start_vermoegen, r.sparrate if sparrate is None else sparrate, rendite, D(vol),
+                      D(2), r.heute, r.personen['ich'].geburtsdatum, r.planungsende_alter, **kw)
+
+
+def test_lognormal_trifft_erwartung_und_schwankung():
+    mu, sigma = lognormal_parameter(5, 15)
+    assert math.isclose(math.exp(mu + sigma ** 2 / 2), 1.05)
+    var = (math.exp(sigma ** 2) - 1) * math.exp(2 * mu + sigma ** 2)
+    assert math.isclose(math.sqrt(var), 0.15)
+    assert lognormal_parameter(3, 0) == (math.log(1.03), 0.0)
+
+
+def test_quantil():
+    werte = list(range(101))
+    assert quantil(werte, 0.1) == 10 and quantil(werte, 0.5) == 50 and quantil([], 0.5) is None
+
+
+def test_montecarlo_ohne_schwankung_gleich_deterministisch():
+    r = _rahmen(start_vermoegen=D(100000), sparrate=D(300))
+    r.annahmen = Annahmen(netto=False, zins_pct=D(3), inflation_pct=D(2))
+    p = r.rechne()
+    v = vermoegensverlauf(p, r.start_vermoegen, r.sparrate, D(3), D(2), r.heute)
+    mc = _mc(r, 0, pfade=20)
+    assert mc['erfolgsquote_pct'] == (0 if v.erschoepft else 100)
+    assert abs(mc['bei_rentenbeginn']['p50'] - v.bei_rentenbeginn) <= 1
+    assert abs(mc['rest_ende']['p50'] - v.rest_ende) <= 1
+    assert mc['rest_ende']['p10'] == mc['rest_ende']['p90']
+
+
+def test_montecarlo_reproduzierbar_und_baender_geordnet():
+    r = _rahmen(start_vermoegen=D(150000), sparrate=D(500))
+    a, b = _mc(r, 12, pfade=300), _mc(r, 12, pfade=300)
+    assert a == b
+    for z in a['jahre']:
+        assert z['p10'] <= z['p25'] <= z['p50'] <= z['p75'] <= z['p90']
+    assert 0 < a['erfolgsquote_pct'] < 100
+
+
+def test_montecarlo_sparrate_fuer_ziel_trifft_zielquote():
+    r = _rahmen(start_vermoegen=D(50000), sparrate=D(200))
+    mc = _mc(r, 12, pfade=400)
+    assert mc['erfolgsquote_pct'] < 90
+    ziel = mc['sparrate_fuer_ziel']
+    # Mit der berechneten Rate (gleiche Zufallszahlen) reichen ~90 % der Pfade
+    assert 89 <= _mc(r, 12, sparrate=ziel + 1, pfade=400)['erfolgsquote_pct'] <= 91
+    assert _mc(r, 12, sparrate=ziel - 20, pfade=400)['erfolgsquote_pct'] < 90
+
+
+def test_montecarlo_mehr_schwankung_senkt_erfolgsquote():
+    r = _rahmen(start_vermoegen=D(150000), sparrate=D(500))
+    assert _mc(r, 20, pfade=400)['erfolgsquote_pct'] < _mc(r, 5, pfade=400)['erfolgsquote_pct']

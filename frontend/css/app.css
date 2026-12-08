@@ -3504,3 +3504,5 @@ body.demo-mode #backup-zip-link {
 #rp-hb-card .rp-table td, #rp-hb-card .rp-table th { white-space: normal; }
 #rp-hb-card .rp-table td .rp-sub { max-width: 11rem; margin-left: auto; }
 #rp-hb-card .rp-table td:first-child .rp-sub, #rp-hb-card .rp-table td:last-child .rp-sub { margin-left: 0; }
+.rp-mc-legende { margin: var(--space-3) 0 0; }
+#rp-mc { margin-top: var(--space-6); }

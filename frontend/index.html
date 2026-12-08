@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>MeinFinanzblick</title>
   <link rel="stylesheet" href="/css/tokens.css?v=10">
-  <link rel="stylesheet" href="/css/app.css?v=61">
+  <link rel="stylesheet" href="/css/app.css?v=62">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
 </head>
 <body>
@@ -1287,6 +1287,22 @@
           </div>
         </div>
 
+        <div class="chart-grid rp-grid" id="rp-mc">
+          <div class="chart-card">
+            <div class="chart-title">Monte-Carlo-Simulation</div>
+            <div class="chart-subtitle" id="rp-mc-subtitle">Vermögen in 1.000 zufälligen Börsenverläufen · heutige Kaufkraft</div>
+            <div class="chart-canvas-wrap rp-canvas-wrap">
+              <canvas id="chart-rente-mc"></canvas>
+            </div>
+            <p class="form-hint rp-mc-legende">Dunkles Band: mittlere Hälfte der Verläufe (25–75 %). Helles Band: 80 % der Verläufe (10–90 %). Linie: Median.</p>
+          </div>
+          <div class="chart-card">
+            <div class="chart-title">Wie sicher reicht das Geld?</div>
+            <div class="chart-subtitle">Schwankende Renditen statt fester Annahme</div>
+            <div id="rp-mc-kpis" class="rp-szen-liste"></div>
+          </div>
+        </div>
+
         <div class="card rp-beginn-card" style="padding:0">
           <div class="rp-card-head">
             <div>
@@ -1545,7 +1561,7 @@
 <!-- ── Toasts ── -->
 <div id="toast-container" class="toast-container"></div>
 
-<script type="module" src="/js/app.js?v=137"></script>
+<script type="module" src="/js/app.js?v=138"></script>
 
 
 </body>

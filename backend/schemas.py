@@ -996,6 +996,7 @@ class RentenEinstellungenBase(BaseModel):
     sparrate_monatlich: float = Field(default=0, ge=0)
     rendite_pess_pct: float = Field(default=1, ge=-10, le=20)
     rendite_opt_pct: float = Field(default=5, ge=-10, le=20)
+    volatilitaet_pct: float = Field(default=10, ge=0, le=40)
     erwerbseinkommen_ich: float = Field(default=0, ge=0)
     erwerbseinkommen_ehefrau: float = Field(default=0, ge=0)
     hinterbliebene_bedarf_pct: float = Field(default=75, ge=0, le=150)

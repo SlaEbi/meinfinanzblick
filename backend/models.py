@@ -508,6 +508,7 @@ class RentenEinstellungen(Base):
     sparrate_monatlich = Column(Numeric, default=0)    # bis zum Rentenbeginn, heutige Euro
     rendite_pess_pct = Column(Numeric, default=1)
     rendite_opt_pct = Column(Numeric, default=5)
+    volatilitaet_pct = Column(Numeric, default=10)          # Schwankung p. a. für Monte Carlo
     erwerbseinkommen_ich = Column(Numeric, default=0)       # netto mtl., für Hinterbliebenen-Rechnung
     erwerbseinkommen_ehefrau = Column(Numeric, default=0)
     hinterbliebene_bedarf_pct = Column(Numeric, default=75)

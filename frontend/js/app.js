@@ -1,5 +1,5 @@
-import { api } from './api.js?v=19';
-import { DEMO } from './demo.js?v=6';
+import { api } from './api.js?v=20';
+import { DEMO } from './demo.js?v=7';
 
 // ── Formatierung ────────────────────────────────────────────────────────────
 
@@ -6256,6 +6256,7 @@ async function renderRente() {
   renderRenteChart();
   renderRenteSzenarien();
   renderRenteHinterbliebene();
+  renderRenteMonteCarlo(lauf);
 }
 
 function renderRenteKpis() {
@@ -6582,6 +6583,111 @@ function renderRenteVermoegenChart(szenarien) {
   });
 }
 
+async function renderRenteMonteCarlo(lauf) {
+  const box = document.getElementById('rp-mc');
+  if (!rpPrognose?.kennzahlen) { box.style.display = 'none'; return; }
+  let mc;
+  try {
+    mc = await api.rente.montecarlo({ einstellungen: state.rente.einstellungen ?? {}, bausteine: state.rente.bausteine });
+  } catch (e) { toast(e.message); return; }
+  if (lauf !== rpRenderLauf) return;
+  if (!mc?.jahre?.length) { box.style.display = 'none'; return; }
+  box.style.display = '';
+
+  const ende = mc.planungsende_alter;
+  const quote = Number(mc.erfolgsquote_pct);
+  const fmtQ = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 0 });
+  const klasse = quote >= 90 ? 'rp-ok' : quote < 75 ? 'rp-warn' : '';
+  document.getElementById('rp-mc-subtitle').textContent =
+    `${fmtQ.format(mc.pfade)} zufällige Börsenverläufe · Rendite ${rpPct(mc.rendite_pct)} ± ${rpPct(mc.volatilitaet_pct)} p. a. · heutige Kaufkraft`;
+
+  const schlecht = mc.reicht_bis_alter_p10
+    ? `Im ungünstigsten Zehntel der Verläufe ist das Geld mit <strong>${mc.reicht_bis_alter_p10}</strong> aufgebraucht.`
+    : `Auch im ungünstigsten Zehntel der Verläufe reicht das Geld bis ${ende}.`;
+  const beginn = mc.bei_rentenbeginn;
+  const ziel = mc.sparrate_fuer_ziel;
+  let spar = '';
+  if (ziel != null) {
+    const z = Number(ziel), akt = Number(mc.sparrate_aktuell);
+    spar = `
+    <div class="rp-szen" style="border-left-color:${z > akt ? '#F87171' : '#4ADE80'}">
+      <div class="rp-szen-name">Sparrate für ${rpPct(mc.zielquote_pct)} Sicherheit</div>
+      <div class="rp-szen-wert">${fmt.eurKurz(z)} <span class="hv-einheit">mtl.</span></div>
+      <div class="rp-szen-detail">${z > akt ? `${fmt.eurKurz(z - akt)} mehr als heute geplant (${fmt.eurKurz(akt)})`
+        : z < akt ? `heute geplant ${fmt.eurKurz(akt)} · ${fmt.eurKurz(akt - z)} Puffer` : 'entspricht der geplanten Sparrate'}</div>
+    </div>`;
+  }
+  document.getElementById('rp-mc-kpis').innerHTML = `
+    <div class="rp-szen" style="border-left-color:${RP_SZ_FARBE.neutral}">
+      <div class="rp-szen-name">Erfolgsquote</div>
+      <div class="rp-szen-wert"><span class="${klasse}">${new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 }).format(quote)} %</span></div>
+      <div class="rp-szen-detail">der Verläufe reicht das Geld bis Alter ${ende}</div>
+      <div class="rp-szen-detail">${schlecht}</div>
+    </div>
+    ${beginn ? `
+    <div class="rp-szen" style="border-left-color:var(--wash-grey)">
+      <div class="rp-szen-name">Vermögen bei Rentenbeginn</div>
+      <div class="rp-szen-wert">${fmt.eurKurz(beginn.p50)} <span class="hv-einheit">Median</span></div>
+      <div class="rp-szen-detail">80 % der Fälle: ${fmt.eurKurz(beginn.p10)} – ${fmt.eurKurz(beginn.p90)}</div>
+    </div>` : ''}
+    <div class="rp-szen" style="border-left-color:var(--wash-grey)">
+      <div class="rp-szen-name">Rest mit ${ende}</div>
+      <div class="rp-szen-wert">${fmt.eurKurz(mc.rest_ende.p50)} <span class="hv-einheit">Median</span></div>
+      <div class="rp-szen-detail">schlechtes Zehntel ${fmt.eurKurz(mc.rest_ende.p10)} · gutes Zehntel ${fmt.eurKurz(mc.rest_ende.p90)}</div>
+    </div>
+    ${spar}`;
+
+  renderRenteMcChart(mc);
+}
+
+function renderRenteMcChart(mc) {
+  if (state.charts.renteMc) state.charts.renteMc.destroy();
+  const theme = chartTheme();
+  const mono = { family: "'JetBrains Mono', monospace", size: 10 };
+  const farbe = RP_SZ_FARBE.neutral;
+  const linie = (label, key, extra = {}) => ({
+    label, data: mc.jahre.map(j => Number(j[key])),
+    borderColor: 'transparent', backgroundColor: 'transparent', borderWidth: 0,
+    pointRadius: 0, pointHoverRadius: 0, tension: 0.2, fill: false, ...extra,
+  });
+  state.charts.renteMc = new Chart(document.getElementById('chart-rente-mc').getContext('2d'), {
+    type: 'line',
+    data: {
+      labels: mc.jahre.map(j => String(j.jahr)),
+      datasets: [
+        linie('10 %', 'p10'),
+        linie('90 %', 'p90', { fill: 0, backgroundColor: 'rgba(77,168,224,0.12)' }),
+        linie('25 %', 'p25'),
+        linie('75 %', 'p75', { fill: 2, backgroundColor: 'rgba(77,168,224,0.28)' }),
+        linie('Median', 'p50', { borderColor: farbe, backgroundColor: farbe, borderWidth: 2, pointHoverRadius: 3 }),
+      ],
+    },
+    options: {
+      maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          bodyFont: mono,
+          itemSort: (a, b) => b.raw - a.raw,
+          callbacks: {
+            title: (items) => `${items[0].label} · ich ${mc.jahre[items[0].dataIndex].alter}`,
+            label: (ctx) => ` ${ctx.dataset.label}: ${fmt.eurKurz(ctx.raw)}`,
+          },
+        },
+      },
+      scales: {
+        x: { ticks: { font: mono, color: theme.grey, maxRotation: 0, autoSkipPadding: 8 }, grid: { display: false } },
+        y: {
+          beginAtZero: true,
+          ticks: { font: mono, color: theme.grey, callback: (v) => fmt.eurKurz(v) },
+          grid: { color: theme.grid }, border: { dash: [4, 4] },
+        },
+      },
+    },
+  });
+}
+
 function renderRenteBeginnTabelle() {
   const alle = rpPrognose?.szenarien?.rentenbeginn ?? {};
   const personen = Object.keys(alle).filter(k => alle[k]?.length);
@@ -6841,7 +6947,14 @@ window.openRentenEinstellungen = function() {
         <input id="f-rp-ropt" class="form-input mono" type="number" min="-10" max="20" step="0.1" value="${w(e.rendite_opt_pct ?? 5)}">
       </div>
     </div>
-    <p class="form-hint">Renditen nominal p. a., nach Kosten. Die neutrale Rendite gilt auch für den Kapitalbedarf.</p>
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">Schwankung der Rendite (% p. a.)</label>
+        <input id="f-rp-vola" class="form-input mono" type="number" min="0" max="40" step="1" value="${w(e.volatilitaet_pct ?? 10)}">
+        <p class="form-hint">Für die Monte-Carlo-Simulation. Anhalt: Tagesgeld 0–1, Mischdepot 60/40 etwa 10, reines Aktien-ETF-Depot etwa 15–18.</p>
+      </div>
+    </div>
+    <p class="form-hint">Renditen nominal p. a., nach Kosten. Die neutrale Rendite gilt auch für den Kapitalbedarf und als Mittelwert der Simulation.</p>
 
     <div class="form-section-head">Wenn einer von uns stirbt</div>
     <div class="form-row">
@@ -6933,6 +7046,7 @@ async function submitRentenEinstellungen() {
     sparrate_monatlich:        n('f-rp-sparrate') ?? 0,
     rendite_pess_pct:          n('f-rp-rpess') ?? 0,
     rendite_opt_pct:           n('f-rp-ropt') ?? 0,
+    volatilitaet_pct:          n('f-rp-vola') ?? 10,
     erwerbseinkommen_ich:      n('f-rp-lohn-ich') ?? 0,
     erwerbseinkommen_ehefrau:  n('f-rp-lohn-ehefrau') ?? 0,
     risikoleben_ich:           n('f-rp-rlv-ich') ?? 0,

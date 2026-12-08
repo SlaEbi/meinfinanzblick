@@ -10,7 +10,7 @@ export const DEMO = {
       bedarf_monatlich: 3400, planungsende_alter: 95, entnahme_zins_pct: 3,
       inflation_pct: 2, kv_zusatz_pct: 2.9, pv_satz_pct: 3.6, kirchensteuer_pct: 0,
       kv_status_ich: 'kvdr', kv_status_ehefrau: 'kvdr', kv_beitrag_privat_ich: 0, kv_beitrag_privat_ehefrau: 0,
-      start_vermoegen: 90000, sparrate_monatlich: 600, rendite_pess_pct: 1, rendite_opt_pct: 5,
+      start_vermoegen: 90000, sparrate_monatlich: 600, rendite_pess_pct: 1, rendite_opt_pct: 5, volatilitaet_pct: 10,
       erwerbseinkommen_ich: 3800, erwerbseinkommen_ehefrau: 1900, hinterbliebene_bedarf_pct: 75,
       risikoleben_ich: 200000, risikoleben_ich_bis: '2040-12-31', risikoleben_ehefrau: 0, risikoleben_ehefrau_bis: null,
     },

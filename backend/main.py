@@ -78,6 +78,7 @@ def _migrate():
         ("renten_einstellungen", "sparrate_monatlich",        "NUMERIC DEFAULT 0"),
         ("renten_einstellungen", "rendite_pess_pct",          "NUMERIC DEFAULT 1"),
         ("renten_einstellungen", "rendite_opt_pct",           "NUMERIC DEFAULT 5"),
+        ("renten_einstellungen", "volatilitaet_pct",          "NUMERIC DEFAULT 10"),
         ("renten_einstellungen", "erwerbseinkommen_ich",      "NUMERIC DEFAULT 0"),
         ("renten_einstellungen", "erwerbseinkommen_ehefrau",  "NUMERIC DEFAULT 0"),
         ("renten_einstellungen", "hinterbliebene_bedarf_pct", "NUMERIC DEFAULT 75"),
