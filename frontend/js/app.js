@@ -254,6 +254,7 @@ const state = {
   todos: [],
   sparziele: [],
   hausverbrauch: [],
+  rente: { einstellungen: null, bausteine: [] },
   steuerbescheide: [],
   networth: null,
   charts: {},
@@ -339,9 +340,10 @@ async function loadAll() {
     state.steuerbescheide = DEMO.steuerbescheide;
     state.sparziele      = DEMO.sparziele;
     state.hausverbrauch  = DEMO.hausverbrauch ?? [];
+    state.rente          = structuredClone(DEMO.rente);
     return;
   }
-  const [konten, darlehen, depots, sachwerte, versicherungen, vertraege, kontakte, notfall, networth, todos, steuerbescheide, sparziele, hausverbrauch] = await Promise.all([
+  const [konten, darlehen, depots, sachwerte, versicherungen, vertraege, kontakte, notfall, networth, todos, steuerbescheide, sparziele, hausverbrauch, renteEinst, renteBausteine] = await Promise.all([
     api.konten.list(),
     api.darlehen.list(),
     api.depots.list(),
@@ -355,6 +357,8 @@ async function loadAll() {
     api.steuerbescheide.list(),
     api.sparziele.list(),
     api.hausverbrauch.list(),
+    api.rente.einstellungen(),
+    api.rente.list(),
   ]);
   state.konten         = konten;
   state.darlehen       = darlehen;
@@ -369,6 +373,7 @@ async function loadAll() {
   state.steuerbescheide = steuerbescheide;
   state.sparziele      = sparziele;
   state.hausverbrauch  = hausverbrauch;
+  state.rente          = { einstellungen: renteEinst, bausteine: renteBausteine };
 }
 
 function renderCurrentView() {
@@ -389,6 +394,7 @@ function renderCurrentView() {
   if (state.view === 'notfall')        renderNotfall();
   if (state.view === 'todos')          renderTodos();
   if (state.view === 'hausverbrauch')  renderHausverbrauch();
+  if (state.view === 'rente')          renderRente();
 }
 
 // ── Dashboard ───────────────────────────────────────────────────────────────
@@ -6177,6 +6183,459 @@ window.deleteHausverbrauch = async function(id) {
     state.hausverbrauch = state.hausverbrauch.filter(x => x.id !== id);
     renderHausverbrauch();
     toast(`Verbrauch ${jahr} gelöscht.`);
+  } catch (e) { toast(e.message); }
+};
+
+
+// ── Rentenplanung ─────────────────────────────────────────────────────────────
+
+const RP_SCHICHTEN = {
+  gesetzlich:  { label: 'Gesetzliche Rente',            farbe: '#4DA8E0' },
+  basis:       { label: 'Basisrente / Pension',         farbe: '#A880D8' },
+  betrieblich: { label: 'Betriebliche Altersvorsorge',  farbe: '#6DC44E' },
+  privat:      { label: 'Private Vorsorge',             farbe: '#F0A030' },
+  sonstige:    { label: 'Sonstiges',                    farbe: '#C09060' },
+};
+const RP_PERSON = { ich: 'Ich', ehefrau: 'Ehefrau' };
+let rpPrognose = null;
+let rpRenderLauf = 0;
+
+const rpMonat = (iso) => iso
+  ? new Date(iso).toLocaleDateString('de-DE', { month: '2-digit', year: 'numeric' }) : '—';
+const rpPct = (v) => `${new Intl.NumberFormat('de-DE', { maximumFractionDigits: 2 }).format(Number(v ?? 0))} %`;
+const rpAlter = (j, m) => `${j} J.${m ? ` ${m} M.` : ''}`;
+
+async function renderRente() {
+  const lauf = ++rpRenderLauf;
+  const { einstellungen, bausteine } = state.rente;
+  renderRenteTabelle();
+  try {
+    const prog = await api.rente.prognose({ einstellungen: einstellungen ?? {}, bausteine });
+    if (lauf !== rpRenderLauf) return;   // ein neuerer Aufruf ist schon unterwegs
+    rpPrognose = prog;
+  } catch (e) { toast(e.message); return; }
+  renderRenteTabelle();
+  renderRenteKpis();
+  renderRenteEreignisse();
+  renderRenteChart();
+}
+
+function renderRenteKpis() {
+  const p = rpPrognose;
+  document.getElementById('rp-hinweise').innerHTML = (p.hinweise ?? [])
+    .map(h => `<div class="rp-hinweis">${escapeHtml(h)}</div>`).join('');
+  const el = document.getElementById('rp-kpis');
+  const k = p.kennzahlen;
+  if (!k) { el.innerHTML = ''; return; }
+
+  const personKarte = (key) => {
+    const pe = p.personen[key];
+    if (!pe) return '';
+    const rag = pe.eintritt_jahre === pe.regelaltersgrenze_jahre && pe.eintritt_monate === pe.regelaltersgrenze_monate;
+    return `
+      <div class="stat-card stat-card--grey">
+        <div class="label">Rentenbeginn ${key === 'ich' ? 'ich' : 'Ehefrau'}</div>
+        <div class="value">${rpMonat(pe.rentenbeginn)}</div>
+        <div class="hint mono">mit ${rpAlter(pe.eintritt_jahre, pe.eintritt_monate)}
+          ${rag ? '· Regelaltersgrenze' : `<span class="rp-sub">Regelaltersgrenze ${rpAlter(pe.regelaltersgrenze_jahre, pe.regelaltersgrenze_monate)} (${rpMonat(pe.regelaltersgrenze_beginn)})</span>`}
+        </div>
+      </div>`;
+  };
+
+  const luecke = Number(k.luecke_monatlich);
+  const ueber  = Number(k.ueberschuss_monatlich);
+  const bedarf = Number(k.bedarf_monatlich);
+  const ab = `ab ${rpMonat(k.stichtag)}`;
+  const jahre = Math.round(k.laufzeit_monate / 12);
+  el.innerHTML =
+    personKarte('ich') + personKarte('ehefrau') + `
+    <div class="stat-card stat-card--blue">
+      <div class="label">Renten gesamt mtl.</div>
+      <div class="value">${fmt.eurKurz(k.einkommen_monatlich)}</div>
+      <div class="hint mono">${ab} · brutto${k.deckungsquote_pct != null ? `<span class="rp-sub">deckt ${Math.round(k.deckungsquote_pct)} % des Bedarfs</span>` : ''}</div>
+    </div>
+    <div class="stat-card ${!bedarf ? 'stat-card--grey' : luecke > 0 ? 'stat-card--red' : 'stat-card--green'}">
+      <div class="label">${luecke > 0 || !bedarf ? 'Rentenlücke mtl.' : 'Überschuss mtl.'}</div>
+      <div class="value">${bedarf ? fmt.eurKurz(luecke > 0 ? luecke : ueber) : '—'}</div>
+      <div class="hint mono">${bedarf ? `Bedarf ${fmt.eurKurz(bedarf)} (heutige €)` : 'Bedarf in den Eckdaten eintragen'}</div>
+    </div>
+    <div class="stat-card ${luecke > 0 ? 'stat-card--gold' : 'stat-card--grey'}">
+      <div class="label">Kapitalbedarf</div>
+      <div class="value">${fmt.eurKurz(k.kapitalbedarf)}</div>
+      <div class="hint mono">für ${jahre} Jahre bei ${rpPct(state.rente.einstellungen?.entnahme_zins_pct)} Zins
+        ${Number(k.kapital_aus_auszahlungen) > 0 ? `<span class="rp-sub">nach Kapitalauszahlungen noch ${fmt.eurKurz(k.kapital_restbedarf)}</span>` : ''}
+      </div>
+    </div>`;
+}
+
+function renderRenteEreignisse() {
+  const ol = document.getElementById('rp-ereignisse');
+  const ev = rpPrognose.ereignisse ?? [];
+  if (!ev.length) { ol.innerHTML = '<li class="text-muted">Noch keine Meilensteine</li>'; return; }
+  const geb = {
+    ich: state.rente.einstellungen?.geburtsdatum_ich,
+    ehefrau: state.rente.einstellungen?.geburtsdatum_ehefrau,
+  };
+  const alterBei = (person, datum) => {
+    if (!geb[person]) return '';
+    const g = new Date(geb[person]), d = new Date(datum);
+    let a = d.getFullYear() - g.getFullYear();
+    if (d.getMonth() < g.getMonth() || (d.getMonth() === g.getMonth() && d.getDate() < g.getDate())) a--;
+    return ` · ${RP_PERSON[person]} ${a} J.`;
+  };
+  ol.innerHTML = ev.map(e => `
+    <li class="rp-ev--${e.art}">
+      <div class="rp-ev-datum">${rpMonat(e.datum)}${alterBei(e.person, e.datum)}</div>
+      <div class="rp-ev-titel">${escapeHtml(e.titel)}</div>
+      ${e.betrag != null ? `<div class="rp-ev-betrag">${fmt.eur(e.betrag)}</div>` : ''}
+    </li>`).join('');
+}
+
+function renderRenteTabelle() {
+  const tbody = document.getElementById('rp-tbody');
+  const liste = state.rente.bausteine ?? [];
+  if (!liste.length) {
+    tbody.innerHTML = '<tr><td colspan="10" class="text-muted" style="text-align:center;padding:2rem">Noch keine Rentenbausteine erfasst</td></tr>';
+    return;
+  }
+  const beginnVon = (b) => {
+    if (b.beginn) return rpMonat(b.beginn);
+    const p = rpPrognose?.personen?.[b.person];
+    return p ? `${rpMonat(p.rentenbeginn)}<span class="rp-sub">mit Rentenbeginn</span>` : 'mit Rentenbeginn';
+  };
+  const vorEinemJahr = new Date(); vorEinemJahr.setFullYear(vorEinemJahr.getFullYear() - 1);
+  const stand = (b) => !b.stand_datum ? '—'
+    : new Date(b.stand_datum) < vorEinemJahr
+      ? `<span class="rp-alt" title="Älter als ein Jahr — neue Standmitteilung eintragen">${fmt.date(b.stand_datum)}</span>`
+      : fmt.date(b.stand_datum);
+  const sortiert = [...liste].sort((a, b) =>
+    Object.keys(RP_PERSON).indexOf(a.person) - Object.keys(RP_PERSON).indexOf(b.person) || Object.keys(RP_SCHICHTEN).indexOf(a.schicht) - Object.keys(RP_SCHICHTEN).indexOf(b.schicht));
+  tbody.innerHTML = sortiert.map(b => {
+    const s = RP_SCHICHTEN[b.schicht] ?? RP_SCHICHTEN.sonstige;
+    const rente = b.auszahlung === 'rente';
+    return `
+      <tr>
+        <td><strong>${escapeHtml(b.bezeichnung)}</strong>
+          ${b.anbieter || b.vertragsnummer ? `<span class="rp-sub">${escapeHtml([b.anbieter, b.vertragsnummer].filter(Boolean).join(' · '))}</span>` : ''}</td>
+        <td>${RP_PERSON[b.person]}</td>
+        <td><span class="rp-schicht-dot" style="background:${s.farbe}"></span>${s.label}</td>
+        <td class="right mono">${rente ? fmt.eur(b.rente_monatlich) : '—'}</td>
+        <td class="right mono">${rente && b.rente_garantiert_monatlich != null ? fmt.eur(b.rente_garantiert_monatlich) : '—'}</td>
+        <td class="right mono">${rente ? '—' : fmt.eur(b.kapital_betrag)}</td>
+        <td class="mono">${beginnVon(b)}${b.ende ? `<span class="rp-sub">bis ${rpMonat(b.ende)}</span>` : ''}</td>
+        <td class="right mono">${rente && Number(b.dynamik_pct) ? `${rpPct(b.dynamik_pct)} p. a.` : '—'}</td>
+        <td class="mono">${stand(b)}</td>
+        <td class="right">
+          <button class="btn-icon" onclick="openRentenbausteinForm(${b.id})" title="Bearbeiten">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+          </button>
+          <button class="btn-icon danger" onclick="deleteRentenbaustein(${b.id})" title="Löschen">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4h6v2"/></svg>
+          </button>
+        </td>
+      </tr>`;
+  }).join('');
+}
+
+function renderRenteChart() {
+  const p = rpPrognose;
+  const bausteine = state.rente.bausteine ?? [];
+  const renten = bausteine.filter(b => b.auszahlung === 'rente');
+  // Erst ab dem Jahr vor der ersten Zahlung zeigen — davor sind alle Balken leer
+  const erstesJahr = p.jahre.findIndex(z => Number(z.summe) > 0 || Number(z.bedarf) > 0);
+  const zeilen = erstesJahr < 0 ? [] : p.jahre.slice(Math.max(0, erstesJahr - 1));
+  const leer = !zeilen.length;
+  if (!chartEmptyState('chart-rente', leer, p.kennzahlen ? 'Noch keine laufenden Renten erfasst.' : 'Eckdaten fehlen: Geburtsdatum eintragen.')) {
+    if (state.charts.rente) { state.charts.rente.destroy(); state.charts.rente = null; }
+    return;
+  }
+  if (state.charts.rente) state.charts.rente.destroy();
+
+  const theme = chartTheme();
+  const mono = { family: "'JetBrains Mono', monospace", size: 10 };
+  const labels = zeilen.map(z => String(z.jahr));
+  const datasets = Object.entries(RP_SCHICHTEN)
+    .filter(([key]) => renten.some(b => b.schicht === key))
+    .map(([key, s]) => ({
+      label: s.label,
+      data: zeilen.map(z => renten.filter(b => b.schicht === key)
+        .reduce((sum, b) => sum + Number(z.quellen[b.id] ?? 0), 0)),
+      backgroundColor: s.farbe,
+      stack: 's',
+      borderRadius: 2,
+    }));
+  if (zeilen.some(z => Number(z.bedarf) > 0)) {
+    datasets.push({
+      type: 'line', label: 'Bedarf',
+      data: zeilen.map(z => Number(z.bedarf) || null),
+      borderColor: theme.accent, borderDash: [5, 5], borderWidth: 1.5,
+      pointRadius: 0, pointHoverRadius: 0, stepped: true,
+    });
+  }
+  const alterText = (i) => Object.entries(zeilen[i].alter)
+    .map(([k, a]) => `${RP_PERSON[k]} ${a}`).join(' · ');
+
+  state.charts.rente = new Chart(document.getElementById('chart-rente').getContext('2d'), {
+    type: 'bar',
+    data: { labels, datasets },
+    options: {
+      maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { labels: { font: mono, color: theme.grey, boxWidth: 10 } },
+        tooltip: {
+          bodyFont: mono,
+          filter: (it) => it.raw != null && it.raw !== 0,
+          callbacks: {
+            title: (items) => `${items[0].label} · ${alterText(items[0].dataIndex)}`,
+            label: (ctx) => ` ${ctx.dataset.label}: ${fmt.eurKurz(ctx.raw)}`,
+            footer: (items) => {
+              const z = zeilen[items[0].dataIndex];
+              const luecke = Number(z.luecke);
+              return [`Renten gesamt: ${fmt.eurKurz(z.summe)}`, ...(luecke > 0 ? [`Lücke: ${fmt.eurKurz(luecke)}`] : [])];
+            },
+          },
+        },
+      },
+      scales: {
+        x: { stacked: true, ticks: { font: mono, color: theme.grey, maxRotation: 0, autoSkipPadding: 8 }, grid: { display: false } },
+        y: {
+          stacked: true, beginAtZero: true,
+          ticks: { font: mono, color: theme.grey, callback: (v) => fmt.eurKurz(v) },
+          grid: { color: theme.grid }, border: { dash: [4, 4] },
+        },
+      },
+    },
+  });
+}
+
+// ── Eckdaten ──
+
+window.openRentenEinstellungen = function() {
+  const e = state.rente.einstellungen ?? {};
+  const w = (v) => v ?? '';
+  const ragHint = (key) => {
+    const pe = rpPrognose?.personen?.[key];
+    return pe ? `leer = Regelaltersgrenze (${rpAlter(pe.regelaltersgrenze_jahre, pe.regelaltersgrenze_monate)})` : 'leer = Regelaltersgrenze';
+  };
+  state.editingId = null;
+  document.getElementById('modal-title').textContent = 'Eckdaten der Rentenplanung';
+  document.getElementById('modal-body').innerHTML = `
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">Mein Geburtsdatum <span class="required">*</span></label>
+        <input id="f-rp-geb-ich" class="form-input mono" type="date" value="${w(e.geburtsdatum_ich)}">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Geburtsdatum Ehefrau</label>
+        <input id="f-rp-geb-ehefrau" class="form-input mono" type="date" value="${w(e.geburtsdatum_ehefrau)}">
+      </div>
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">Mein Renteneintritt (Jahre / Monate)</label>
+        <div class="form-row" style="gap:0.5rem">
+          <input id="f-rp-ej-ich" class="form-input mono" type="number" min="50" max="80" step="1" value="${w(e.eintritt_jahre_ich)}" placeholder="Jahre">
+          <input id="f-rp-em-ich" class="form-input mono" type="number" min="0" max="11" step="1" value="${e.eintritt_monate_ich || ''}" placeholder="Monate">
+        </div>
+        <p class="form-hint">${ragHint('ich')}</p>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Renteneintritt Ehefrau (Jahre / Monate)</label>
+        <div class="form-row" style="gap:0.5rem">
+          <input id="f-rp-ej-ehefrau" class="form-input mono" type="number" min="50" max="80" step="1" value="${w(e.eintritt_jahre_ehefrau)}" placeholder="Jahre">
+          <input id="f-rp-em-ehefrau" class="form-input mono" type="number" min="0" max="11" step="1" value="${e.eintritt_monate_ehefrau || ''}" placeholder="Monate">
+        </div>
+        <p class="form-hint">${ragHint('ehefrau')}</p>
+      </div>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Monatlicher Bedarf im Ruhestand (€, heutige Kaufkraft)</label>
+      <input id="f-rp-bedarf" class="form-input mono" type="number" min="0" step="50" value="${w(e.bedarf_monatlich)}">
+      <p class="form-hint">Was ihr beide zusammen im Monat zum Leben braucht, brutto vor Steuer und Krankenversicherung.</p>
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">Planen bis Alter</label>
+        <input id="f-rp-ende" class="form-input mono" type="number" min="60" max="110" step="1" value="${w(e.planungsende_alter ?? 95)}">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Zins auf Rücklagen (% p. a.)</label>
+        <input id="f-rp-zins" class="form-input mono" type="number" min="-5" max="15" step="0.1" value="${w(e.entnahme_zins_pct ?? 2)}">
+      </div>
+    </div>`;
+  document.getElementById('modal-submit').onclick = submitRentenEinstellungen;
+  openModal();
+};
+
+async function submitRentenEinstellungen() {
+  const v = (id) => document.getElementById(id).value.trim();
+  const n = (id) => v(id) === '' ? null : Number(v(id));
+  const data = {
+    geburtsdatum_ich:        v('f-rp-geb-ich') || null,
+    geburtsdatum_ehefrau:    v('f-rp-geb-ehefrau') || null,
+    eintritt_jahre_ich:      n('f-rp-ej-ich'),
+    eintritt_monate_ich:     n('f-rp-em-ich') ?? 0,
+    eintritt_jahre_ehefrau:  n('f-rp-ej-ehefrau'),
+    eintritt_monate_ehefrau: n('f-rp-em-ehefrau') ?? 0,
+    bedarf_monatlich:        n('f-rp-bedarf') ?? 0,
+    planungsende_alter:      n('f-rp-ende') ?? 95,
+    entnahme_zins_pct:       n('f-rp-zins') ?? 0,
+  };
+  if (!data.geburtsdatum_ich) return toast('Bitte dein Geburtsdatum angeben.');
+  try {
+    state.rente.einstellungen = await api.rente.saveEinstellungen(data);
+    closeModal();
+    toast('Eckdaten gespeichert.');
+    renderRente();
+  } catch (e) { toast(e.message); }
+}
+
+// ── Bausteine ──
+
+window.rpAuszahlungUmschalten = function() {
+  const kapital = document.getElementById('f-rp-auszahlung').value === 'kapital';
+  document.getElementById('f-rp-rente-felder').style.display = kapital ? 'none' : '';
+  document.getElementById('f-rp-kapital-felder').style.display = kapital ? '' : 'none';
+  document.getElementById('f-rp-beginn-label').textContent = kapital ? 'Auszahlung am' : 'Beginn';
+};
+
+window.openRentenbausteinForm = function(id = null) {
+  state.editingId = id;
+  const b = id ? state.rente.bausteine.find(x => x.id === id) : null;
+  const w = (v) => v ?? '';
+  const opt = (map, sel) => Object.entries(map).map(([k, l]) =>
+    `<option value="${k}"${k === sel ? ' selected' : ''}>${typeof l === 'string' ? l : l.label}</option>`).join('');
+  const kapital = b?.auszahlung === 'kapital';
+  document.getElementById('modal-title').textContent = id ? 'Rentenbaustein bearbeiten' : 'Rentenbaustein erfassen';
+  document.getElementById('modal-body').innerHTML = `
+    <div class="form-group">
+      <label class="form-label">Bezeichnung <span class="required">*</span></label>
+      <input id="f-rp-bez" class="form-input" value="${escapeHtml(b?.bezeichnung ?? '')}" placeholder="z. B. Gesetzliche Rente, Direktversicherung">
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">Für wen</label>
+        <select id="f-rp-person" class="form-input">${opt(RP_PERSON, b?.person ?? 'ich')}</select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Art</label>
+        <select id="f-rp-schicht" class="form-input">${opt(RP_SCHICHTEN, b?.schicht ?? 'gesetzlich')}</select>
+      </div>
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">Anbieter</label>
+        <input id="f-rp-anbieter" class="form-input" value="${escapeHtml(b?.anbieter ?? '')}">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Vertragsnummer</label>
+        <input id="f-rp-vnr" class="form-input mono" value="${escapeHtml(b?.vertragsnummer ?? '')}">
+      </div>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Auszahlung</label>
+      <select id="f-rp-auszahlung" class="form-input" onchange="rpAuszahlungUmschalten()">
+        <option value="rente"${!kapital ? ' selected' : ''}>Monatliche Rente</option>
+        <option value="kapital"${kapital ? ' selected' : ''}>Einmalige Kapitalauszahlung</option>
+      </select>
+    </div>
+    <div id="f-rp-rente-felder" style="display:${kapital ? 'none' : ''}">
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Rente mtl. brutto, Prognose (€)</label>
+          <input id="f-rp-rente" class="form-input mono" type="number" min="0" step="any" value="${w(b?.rente_monatlich)}">
+        </div>
+        <div class="form-group">
+          <label class="form-label">davon garantiert (€)</label>
+          <input id="f-rp-garantiert" class="form-input mono" type="number" min="0" step="any" value="${w(b?.rente_garantiert_monatlich)}">
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Jährliche Steigerung (%)</label>
+          <input id="f-rp-dynamik" class="form-input mono" type="number" min="-10" max="20" step="0.1" value="${w(b?.dynamik_pct ?? 0)}">
+          <p class="form-hint">Rentenanpassung bzw. Überschüsse ab Beginn</p>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Ende (nur befristete Renten)</label>
+          <input id="f-rp-ende-datum" class="form-input mono" type="date" value="${w(b?.ende)}">
+        </div>
+      </div>
+    </div>
+    <div id="f-rp-kapital-felder" style="display:${kapital ? '' : 'none'}">
+      <div class="form-group">
+        <label class="form-label">Kapital (€)</label>
+        <input id="f-rp-kapital" class="form-input mono" type="number" min="0" step="any" value="${w(b?.kapital_betrag)}">
+      </div>
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label" id="f-rp-beginn-label">${kapital ? 'Auszahlung am' : 'Beginn'}</label>
+        <input id="f-rp-beginn" class="form-input mono" type="date" value="${w(b?.beginn)}">
+        <p class="form-hint">leer = mit dem Rentenbeginn der Person</p>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Stand der Mitteilung</label>
+        <input id="f-rp-stand" class="form-input mono" type="date" value="${w(b?.stand_datum)}">
+        <p class="form-hint">Datum der Renteninfo / Standmitteilung</p>
+      </div>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Notiz</label>
+      <input id="f-rp-notiz" class="form-input" value="${escapeHtml(b?.notiz ?? '')}">
+    </div>`;
+  document.getElementById('modal-submit').onclick = submitRentenbaustein;
+  openModal();
+};
+
+async function submitRentenbaustein() {
+  const v = (id) => document.getElementById(id).value.trim();
+  const n = (id) => v(id) === '' ? null : Number(v(id));
+  const kapital = v('f-rp-auszahlung') === 'kapital';
+  const data = {
+    bezeichnung:                v('f-rp-bez'),
+    person:                     v('f-rp-person'),
+    schicht:                    v('f-rp-schicht'),
+    anbieter:                   v('f-rp-anbieter') || null,
+    vertragsnummer:             v('f-rp-vnr') || null,
+    auszahlung:                 kapital ? 'kapital' : 'rente',
+    rente_monatlich:            kapital ? 0 : (n('f-rp-rente') ?? 0),
+    rente_garantiert_monatlich: kapital ? null : n('f-rp-garantiert'),
+    kapital_betrag:             kapital ? (n('f-rp-kapital') ?? 0) : 0,
+    beginn:                     v('f-rp-beginn') || null,
+    ende:                       kapital ? null : (v('f-rp-ende-datum') || null),
+    dynamik_pct:                kapital ? 0 : (n('f-rp-dynamik') ?? 0),
+    stand_datum:                v('f-rp-stand') || null,
+    notiz:                      v('f-rp-notiz') || null,
+  };
+  if (!data.bezeichnung) return toast('Bitte eine Bezeichnung angeben.');
+  if (!kapital && data.rente_garantiert_monatlich != null && data.rente_garantiert_monatlich > data.rente_monatlich) {
+    return toast('Der garantierte Teil kann nicht größer sein als die prognostizierte Rente.');
+  }
+  try {
+    if (state.editingId) {
+      const upd = await api.rente.update(state.editingId, data);
+      state.rente.bausteine = state.rente.bausteine.map(x => x.id === state.editingId ? upd : x);
+      toast(`„${upd.bezeichnung}“ aktualisiert.`);
+    } else {
+      const neu = await api.rente.create(data);
+      state.rente.bausteine.push(neu);
+      toast(`„${neu.bezeichnung}“ gespeichert.`);
+    }
+    closeModal();
+    renderRente();
+  } catch (e) { toast(e.message); }
+}
+
+window.deleteRentenbaustein = async function(id) {
+  const b = state.rente.bausteine.find(x => x.id === id);
+  if (!confirm(`„${b?.bezeichnung ?? ''}“ wirklich löschen?`)) return;
+  try {
+    await api.rente.delete(id);
+    state.rente.bausteine = state.rente.bausteine.filter(x => x.id !== id);
+    renderRente();
+    toast(`„${b?.bezeichnung ?? ''}“ gelöscht.`);
   } catch (e) { toast(e.message); }
 };
 

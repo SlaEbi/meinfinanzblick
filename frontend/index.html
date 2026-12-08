@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>MeinFinanzblick</title>
   <link rel="stylesheet" href="/css/tokens.css?v=10">
-  <link rel="stylesheet" href="/css/app.css?v=55">
+  <link rel="stylesheet" href="/css/app.css?v=56">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
 </head>
 <body>
@@ -43,6 +43,14 @@
           <path d="M2 8v1a2 2 0 0 0 2 2h1"/>
         </svg>
         Sparziele
+      </div>
+
+      <div class="nav-item" data-view="rente">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75">
+          <path d="M12 10V2"/><path d="m4.93 10.93 1.41 1.41"/><path d="M2 18h2"/><path d="M20 18h2"/>
+          <path d="m19.07 10.93-1.41 1.41"/><path d="M22 22H2"/><path d="m16 6-4 4-4-4"/><path d="M16 18a4 4 0 0 0-8 0"/>
+        </svg>
+        Rentenplanung
       </div>
 
       <div class="nav-item" data-view="konten">
@@ -1196,6 +1204,65 @@
       </div>
     </section>
 
+    <!-- ────────────────── Rentenplanung ────────────────── -->
+    <section id="view-rente" class="view">
+      <div class="page-header">
+        <div>
+          <h2>Rentenplanung</h2>
+          <p>Alterseinkommen aus allen Quellen · brutto, ohne Inflation</p>
+        </div>
+        <div class="rp-actions">
+          <button class="btn btn-ghost" onclick="openRentenEinstellungen()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
+              <path d="M20 7h-9"/><path d="M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/>
+            </svg>
+            Eckdaten
+          </button>
+          <button class="btn btn-primary" onclick="openRentenbausteinForm()">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16">
+              <path d="M12 5v14M5 12h14"/>
+            </svg>
+            Baustein erfassen
+          </button>
+        </div>
+      </div>
+      <div id="rp-hinweise"></div>
+      <div id="rp-kpis" class="stat-grid"></div>
+      <div class="chart-grid rp-grid">
+        <div class="chart-card">
+          <div class="chart-title">Einkommen im Ruhestand je Jahr</div>
+          <div class="chart-subtitle" id="rp-chart-subtitle">€ je Monat (Ø im Jahr) · gestrichelt: Bedarf</div>
+          <div class="chart-canvas-wrap rp-canvas-wrap">
+            <canvas id="chart-rente"></canvas>
+          </div>
+        </div>
+        <div class="chart-card">
+          <div class="chart-title">Meilensteine</div>
+          <div class="chart-subtitle">Rentenbeginn, Auszahlungen, Fristen</div>
+          <ol id="rp-ereignisse" class="rp-timeline"></ol>
+        </div>
+      </div>
+      <div class="card" style="padding:0">
+        <table class="data-table rp-table">
+          <thead>
+            <tr>
+              <th>Baustein</th>
+              <th>Person</th>
+              <th>Art</th>
+              <th class="right">Rente mtl.</th>
+              <th class="right">davon garantiert</th>
+              <th class="right">Kapital</th>
+              <th>Beginn</th>
+              <th class="right">Dynamik</th>
+              <th>Stand</th>
+              <th class="right">Aktionen</th>
+            </tr>
+          </thead>
+          <tbody id="rp-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
     <!-- ────────────────── Hausverbrauch ────────────────── -->
     <section id="view-hausverbrauch" class="view">
       <div class="page-header">
@@ -1397,7 +1464,7 @@
 <!-- ── Toasts ── -->
 <div id="toast-container" class="toast-container"></div>
 
-<script type="module" src="/js/app.js?v=133"></script>
+<script type="module" src="/js/app.js?v=134"></script>
 
 
 </body>

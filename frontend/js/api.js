@@ -112,6 +112,16 @@ export const api = {
     delete: (id)        => request('DELETE', `/sachvermoegen/${id}`),
   },
 
+  rente: {
+    einstellungen:    ()          => request('GET',    '/rente/einstellungen'),
+    saveEinstellungen:(data)      => request('PUT',    '/rente/einstellungen', data),
+    list:             ()          => request('GET',    '/rente/bausteine'),
+    create:           (data)      => request('POST',   '/rente/bausteine', data),
+    update:           (id, data)  => request('PUT',    `/rente/bausteine/${id}`, data),
+    delete:           (id)        => request('DELETE', `/rente/bausteine/${id}`),
+    prognose:         (data)      => request('POST',   '/rente/prognose', data, { lesend: true }),
+  },
+
   hausverbrauch: {
     list:   ()          => request('GET',    '/hausverbrauch/'),
     create: (data)      => request('POST',   '/hausverbrauch/', data),

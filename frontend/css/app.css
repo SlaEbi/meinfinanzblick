@@ -3365,3 +3365,62 @@ body.demo-mode #backup-zip-link {
 
 .hv-table td, .hv-table th { white-space: nowrap; }
 .hv-table td:nth-child(7) { white-space: normal; }
+
+/* ── Rentenplanung ─────────────────────────────────────────────────────────── */
+
+.rp-actions { display: flex; gap: var(--space-3); flex-wrap: wrap; }
+.rp-grid { grid-template-columns: minmax(0, 7fr) minmax(0, 3fr); }
+.rp-canvas-wrap { height: 320px; }
+
+.rp-hinweis {
+  border: 1px solid var(--ink-wash);
+  border-left: 3px solid #F0A030;
+  border-radius: var(--radius);
+  background: var(--surface);
+  padding: var(--space-3) var(--space-5);
+  margin-bottom: var(--space-4);
+  font-size: var(--text-sm);
+}
+
+.rp-timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0 var(--space-4);
+  border-left: 1px dashed var(--wash-grey);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  max-height: 320px;
+  overflow-y: auto;
+}
+.rp-timeline li { position: relative; }
+.rp-timeline li::before {
+  content: '';
+  position: absolute;
+  left: calc(-1 * var(--space-4) - 4px);
+  top: 0.35rem;
+  width: 7px; height: 7px;
+  border-radius: 50%;
+  background: var(--wash-grey);
+}
+.rp-timeline li.rp-ev--rentenbeginn::before { background: var(--seal-red); }
+.rp-timeline li.rp-ev--kapital::before      { background: #F0A030; }
+.rp-ev-datum { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--wash-grey); }
+.rp-ev-titel { font-size: var(--text-sm); }
+.rp-ev-betrag { font-family: var(--font-mono); font-size: var(--text-xs); color: #F0A030; }
+
+.rp-schicht-dot {
+  display: inline-block;
+  width: 8px; height: 8px;
+  border-radius: 50%;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+.rp-sub { display: block; font-size: var(--text-xs); color: var(--wash-grey); }
+.rp-alt { color: #F0A030; }
+.rp-table td, .rp-table th { white-space: nowrap; }
+.rp-table td:first-child { white-space: normal; }
+
+@media (max-width: 1024px) {
+  .rp-grid { grid-template-columns: 1fr; }
+}

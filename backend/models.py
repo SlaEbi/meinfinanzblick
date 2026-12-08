@@ -480,3 +480,42 @@ class Hausverbrauch(Base):
     wasser_m3 = Column(Numeric)
     notiz = Column(String)
     aktualisiert_am = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+
+class RentenEinstellungen(Base):
+    """Eckdaten der Rentenplanung (genau ein Datensatz, id = 1)."""
+    __tablename__ = 'renten_einstellungen'
+
+    id = Column(Integer, primary_key=True)
+    geburtsdatum_ich = Column(Date)
+    geburtsdatum_ehefrau = Column(Date)
+    eintritt_jahre_ich = Column(Integer)        # leer → Regelaltersgrenze
+    eintritt_monate_ich = Column(Integer, default=0)
+    eintritt_jahre_ehefrau = Column(Integer)
+    eintritt_monate_ehefrau = Column(Integer, default=0)
+    bedarf_monatlich = Column(Numeric, default=0)   # Brutto-Bedarf in heutigen Euro
+    planungsende_alter = Column(Integer, default=95)
+    entnahme_zins_pct = Column(Numeric, default=2)
+    aktualisiert_am = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+
+class Rentenbaustein(Base):
+    """Eine Quelle für Alterseinkommen: gesetzliche Rente, bAV, Privatrente …"""
+    __tablename__ = 'rentenbausteine'
+
+    id = Column(Integer, primary_key=True, index=True)
+    bezeichnung = Column(String, nullable=False)
+    person = Column(String, nullable=False, default='ich')         # ich | ehefrau
+    schicht = Column(String, nullable=False, default='gesetzlich') # gesetzlich | basis | betrieblich | privat | sonstige
+    anbieter = Column(String)
+    vertragsnummer = Column(String)
+    auszahlung = Column(String, nullable=False, default='rente')   # rente | kapital
+    rente_monatlich = Column(Numeric, default=0)                    # Prognose brutto
+    rente_garantiert_monatlich = Column(Numeric)
+    kapital_betrag = Column(Numeric, default=0)
+    beginn = Column(Date)          # leer → Rentenbeginn der Person
+    ende = Column(Date)            # nur bei befristeten Renten
+    dynamik_pct = Column(Numeric, default=0)
+    stand_datum = Column(Date)     # Datum der Renteninfo / Standmitteilung
+    notiz = Column(String)
+    aktualisiert_am = Column(DateTime, default=lambda: datetime.now(timezone.utc))

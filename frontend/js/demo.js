@@ -2,6 +2,22 @@
 // Alle Personen, Kontonummern und Beträge sind frei erfunden.
 
 export const DEMO = {
+  rente: {
+    einstellungen: {
+      geburtsdatum_ich: '1978-05-15', geburtsdatum_ehefrau: '1981-09-03',
+      eintritt_jahre_ich: null, eintritt_monate_ich: 0,
+      eintritt_jahre_ehefrau: 65, eintritt_monate_ehefrau: 0,
+      bedarf_monatlich: 4200, planungsende_alter: 95, entnahme_zins_pct: 2,
+    },
+    bausteine: [
+      { id: 1, bezeichnung: 'Gesetzliche Rente', person: 'ich', schicht: 'gesetzlich', anbieter: 'Deutsche Rentenversicherung', vertragsnummer: null, auszahlung: 'rente', rente_monatlich: 2180, rente_garantiert_monatlich: null, kapital_betrag: 0, beginn: null, ende: null, dynamik_pct: 1.5, stand_datum: '2026-07-14', notiz: 'Renteninformation 2026' },
+      { id: 2, bezeichnung: 'Gesetzliche Rente', person: 'ehefrau', schicht: 'gesetzlich', anbieter: 'Deutsche Rentenversicherung', vertragsnummer: null, auszahlung: 'rente', rente_monatlich: 940, rente_garantiert_monatlich: null, kapital_betrag: 0, beginn: null, ende: null, dynamik_pct: 1.5, stand_datum: '2026-08-02', notiz: 'mit Abschlag bei 65' },
+      { id: 3, bezeichnung: 'Direktversicherung', person: 'ich', schicht: 'betrieblich', anbieter: 'Allianz', vertragsnummer: 'DV-4471-09', auszahlung: 'rente', rente_monatlich: 310, rente_garantiert_monatlich: 205, kapital_betrag: 0, beginn: null, ende: null, dynamik_pct: 1, stand_datum: '2026-02-01', notiz: null },
+      { id: 4, bezeichnung: 'Private Rentenversicherung', person: 'ich', schicht: 'privat', anbieter: 'Alte Leipziger', vertragsnummer: 'AL-88213', auszahlung: 'rente', rente_monatlich: 420, rente_garantiert_monatlich: 260, kapital_betrag: 0, beginn: '2043-06-01', ende: null, dynamik_pct: 0, stand_datum: '2025-03-01', notiz: 'Abrufphase ab 65' },
+      { id: 5, bezeichnung: 'Kapitallebensversicherung', person: 'ehefrau', schicht: 'privat', anbieter: 'HUK-Coburg', vertragsnummer: 'KL-20931', auszahlung: 'kapital', rente_monatlich: 0, rente_garantiert_monatlich: null, kapital_betrag: 48000, beginn: '2041-10-01', ende: null, dynamik_pct: 0, stand_datum: '2026-01-10', notiz: null },
+    ],
+  },
+
   hausverbrauch: [
     { id: 1, jahr: 2021, waerme_kwh: 18400, strom_gesamt_kwh: 4200, strom_geschaeftlich_kwh: 900,  wasser_m3: 96,  notiz: null },
     { id: 2, jahr: 2022, waerme_kwh: 16900, strom_gesamt_kwh: 4050, strom_geschaeftlich_kwh: 850,  wasser_m3: 101, notiz: null },

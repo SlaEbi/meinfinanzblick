@@ -962,3 +962,60 @@ class HausverbrauchResponse(HausverbrauchBase):
     model_config = ConfigDict(from_attributes=True)
     id: int
     aktualisiert_am: Optional[datetime] = None
+
+
+# ── Rentenplanung ──────────────────────────────────────────────────────────────
+
+RentenPerson = Literal['ich', 'ehefrau']
+RentenSchicht = Literal['gesetzlich', 'basis', 'betrieblich', 'privat', 'sonstige']
+RentenAuszahlung = Literal['rente', 'kapital']
+
+
+class RentenEinstellungenBase(BaseModel):
+    geburtsdatum_ich: Optional[date] = None
+    geburtsdatum_ehefrau: Optional[date] = None
+    eintritt_jahre_ich: Optional[int] = Field(default=None, ge=50, le=80)
+    eintritt_monate_ich: int = Field(default=0, ge=0, le=11)
+    eintritt_jahre_ehefrau: Optional[int] = Field(default=None, ge=50, le=80)
+    eintritt_monate_ehefrau: int = Field(default=0, ge=0, le=11)
+    bedarf_monatlich: float = Field(default=0, ge=0)
+    planungsende_alter: int = Field(default=95, ge=60, le=110)
+    entnahme_zins_pct: float = Field(default=2, ge=-5, le=15)
+
+
+class RentenEinstellungenResponse(RentenEinstellungenBase):
+    model_config = ConfigDict(from_attributes=True)
+    aktualisiert_am: Optional[datetime] = None
+
+
+class RentenbausteinBase(BaseModel):
+    bezeichnung: str = Field(min_length=1)
+    person: RentenPerson = 'ich'
+    schicht: RentenSchicht = 'gesetzlich'
+    anbieter: Optional[str] = None
+    vertragsnummer: Optional[str] = None
+    auszahlung: RentenAuszahlung = 'rente'
+    rente_monatlich: float = Field(default=0, ge=0)
+    rente_garantiert_monatlich: Optional[float] = Field(default=None, ge=0)
+    kapital_betrag: float = Field(default=0, ge=0)
+    beginn: Optional[date] = None
+    ende: Optional[date] = None
+    dynamik_pct: float = Field(default=0, ge=-10, le=20)
+    stand_datum: Optional[date] = None
+    notiz: Optional[str] = None
+
+
+class RentenbausteinCreate(RentenbausteinBase):
+    pass
+
+
+class RentenbausteinResponse(RentenbausteinBase):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    aktualisiert_am: Optional[datetime] = None
+
+
+class RentenPrognoseRequest(BaseModel):
+    """Rechnet zustandslos — so läuft die Prognose auch im Demo-Modus."""
+    einstellungen: RentenEinstellungenBase
+    bausteine: list[RentenbausteinResponse]

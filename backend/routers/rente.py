@@ -1,0 +1,120 @@
+from datetime import date, datetime, timezone
+from decimal import Decimal
+
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
+
+from ..db import get_db
+from ..models import RentenEinstellungen, Rentenbaustein
+from ..schemas import (
+    RentenEinstellungenBase, RentenEinstellungenResponse,
+    RentenbausteinCreate, RentenbausteinResponse, RentenPrognoseRequest,
+)
+from ..services import rente as svc
+
+router = APIRouter(prefix='/rente', tags=['Rente'])
+
+
+def _einstellungen(db: Session) -> RentenEinstellungen:
+    obj = db.get(RentenEinstellungen, 1)
+    if obj is None:
+        obj = RentenEinstellungen(id=1, bedarf_monatlich=0, planungsende_alter=95, entnahme_zins_pct=2,
+                                  eintritt_monate_ich=0, eintritt_monate_ehefrau=0)
+        db.add(obj)
+        db.commit()
+        db.refresh(obj)
+    return obj
+
+
+@router.get('/einstellungen', response_model=RentenEinstellungenResponse)
+def get_einstellungen(db: Session = Depends(get_db)):
+    return _einstellungen(db)
+
+
+@router.put('/einstellungen', response_model=RentenEinstellungenResponse)
+def put_einstellungen(data: RentenEinstellungenBase, db: Session = Depends(get_db)):
+    obj = _einstellungen(db)
+    for k, v in data.model_dump().items():
+        setattr(obj, k, v)
+    obj.aktualisiert_am = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(obj)
+    return obj
+
+
+@router.get('/bausteine', response_model=list[RentenbausteinResponse])
+def list_bausteine(db: Session = Depends(get_db)):
+    return db.query(Rentenbaustein).order_by(Rentenbaustein.person, Rentenbaustein.id).all()
+
+
+def _pruefen(data: RentenbausteinCreate):
+    if data.beginn and data.ende and data.ende < data.beginn:
+        raise HTTPException(status_code=422, detail='Das Ende liegt vor dem Beginn.')
+
+
+@router.post('/bausteine', response_model=RentenbausteinResponse, status_code=201)
+def create_baustein(data: RentenbausteinCreate, db: Session = Depends(get_db)):
+    _pruefen(data)
+    obj = Rentenbaustein(**data.model_dump(), aktualisiert_am=datetime.now(timezone.utc))
+    db.add(obj)
+    db.commit()
+    db.refresh(obj)
+    return obj
+
+
+@router.put('/bausteine/{item_id}', response_model=RentenbausteinResponse)
+def update_baustein(item_id: int, data: RentenbausteinCreate, db: Session = Depends(get_db)):
+    _pruefen(data)
+    obj = db.get(Rentenbaustein, item_id)
+    if not obj:
+        raise HTTPException(status_code=404, detail='Baustein nicht gefunden')
+    for k, v in data.model_dump().items():
+        setattr(obj, k, v)
+    obj.aktualisiert_am = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(obj)
+    return obj
+
+
+@router.delete('/bausteine/{item_id}', status_code=204)
+def delete_baustein(item_id: int, db: Session = Depends(get_db)):
+    obj = db.get(Rentenbaustein, item_id)
+    if not obj:
+        raise HTTPException(status_code=404, detail='Baustein nicht gefunden')
+    db.delete(obj)
+    db.commit()
+
+
+def _d(x) -> Decimal:
+    return Decimal(str(x or 0))
+
+
+@router.post('/prognose')
+def berechne_prognose(req: RentenPrognoseRequest):
+    """Zustandslose Berechnung aus übergebenen Einstellungen + Bausteinen."""
+    e = req.einstellungen
+    personen = {
+        'ich': svc.Person(e.geburtsdatum_ich, e.eintritt_jahre_ich, e.eintritt_monate_ich)
+        if e.geburtsdatum_ich else None,
+        'ehefrau': svc.Person(e.geburtsdatum_ehefrau, e.eintritt_jahre_ehefrau, e.eintritt_monate_ehefrau)
+        if e.geburtsdatum_ehefrau else None,
+    }
+    bausteine = [
+        svc.Baustein(
+            id=b.id, bezeichnung=b.bezeichnung, person=b.person, schicht=b.schicht,
+            auszahlung=b.auszahlung, rente_monatlich=_d(b.rente_monatlich),
+            kapital_betrag=_d(b.kapital_betrag), beginn=b.beginn, ende=b.ende,
+            dynamik_pct=_d(b.dynamik_pct),
+        )
+        for b in req.bausteine
+    ]
+    p = svc.prognose(personen, bausteine, _d(e.bedarf_monatlich), e.planungsende_alter,
+                     _d(e.entnahme_zins_pct), date.today())
+    return {
+        'personen': p.personen,
+        'jahre': p.jahre,
+        'kapitalauszahlungen': p.kapitalauszahlungen,
+        'ereignisse': p.ereignisse,
+        'kennzahlen': p.kennzahlen,
+        'hinweise': p.hinweise,
+    }
